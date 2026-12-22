@@ -13,11 +13,13 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 ├── CHANGELOG.md                       # Chronological log (including dead-ends & bug fixes)
 ├── .github/workflows/
 │   ├── build-qin-gestures.yml         # Builds QinGestures.apk + Magisk zip from source on GH Actions
+│   ├── build-enable-doze.yml          # Packages enable_doze Magisk zip on GH Actions
 │   └── build-dialer-module.yml        # Verifies, patches & zips los_dialer_messaging on GH Actions
 ├── apps/
 │   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
 ├── magisk_modules/
 │   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.4)
+│   ├── enable_doze/                   # Magisk whiteout hiding TrebleDisableAutoPowerModes.apk (v1.0)
 │   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
 ├── scripts/
 │   ├── patch_audiopolicy.py           # SHA-256-verified 3-byte patcher for libaudiopolicymanagerdefault.so
@@ -82,8 +84,9 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 
 ### 3. Standby Battery Drain Optimization (2.16%/hr → 0.87%/hr screen-off)
 - **Full write-up:** [docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md)
+- **Module:** `magisk_modules/enable_doze/` (`v1.0`, flashable zip built by GitHub Actions on `doze-v*` tags)
 - **Rollback script:** [docs/03-battery-drain/rollback.sh](docs/03-battery-drain/rollback.sh)
-- **Key fix:** `TrebleDisableAutoPowerModes.apk` completely disabled Doze and App Standby on DumberOS. Hiding it with a Magisk `c 0,0` whiteout node (`/data/adb/modules/enable_doze`), compiling WhatsApp (`speed-profile`), trimming Doze whitelists, disabling always-on radio scans, and tuning OpenWrt DTIM/RA intervals cut overnight screen-off drain by ~60%.
+- **Key fix:** `TrebleDisableAutoPowerModes.apk` completely disabled Doze and App Standby on DumberOS. Hiding it with a Magisk `c 0,0` whiteout node (`enable_doze`), compiling WhatsApp (`speed-profile`), trimming Doze whitelists, disabling always-on radio scans, and tuning OpenWrt DTIM/RA intervals cut overnight screen-off drain by ~60%.
 
 ### 4. Flashing & Local Backups
 - **Guide:** [docs/04-flashing-and-backups.md](docs/04-flashing-and-backups.md)
@@ -101,8 +104,13 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - `QIN_GESTURES_KEYSTORE_PASS`, `QIN_GESTURES_KEY_ALIAS`, `QIN_GESTURES_KEY_PASS`
   *(If unset, CI generates a fresh debug keystore for each run.)*
 
+### `enable_doze` (zero secrets needed)
+- Every push to `main` touching `magisk_modules/enable_doze/` validates scripts and packages `qin_f22_enable_doze_<ver>.zip` via [`.github/workflows/build-enable-doze.yml`](.github/workflows/build-enable-doze.yml).
+- Pushing a tag like `doze-v1.0` publishes a **GitHub Release** with the zip and `SHA256SUMS.txt`.
+
 ### `los_dialer_messaging` (requires external third-party APKs + stock `.so`)
 - Because LineageOS APKs and the stock system library shouldn't be redistributed in git, [`.github/workflows/build-dialer-module.yml`](.github/workflows/build-dialer-module.yml) runs on `workflow_dispatch` or `dialer-v*` tags, downloads the files from URLs you provide (via inputs or secrets `LOS_DIALER_APK_URL`, `LOS_MESSAGING_APK_URL`, `STOCK_AUDIOPOLICY_SO_URL`), **verifies exact SHA-256 checksums**, runs `scripts/patch_audiopolicy.py`, and packages the flashable zip.
+- You can also keep the prebuilt zip solely in `_local_cloud_backup/releases/` or configure the 3 secrets above and push tag `dialer-v1.1` when ready.
 
 ### Building Locally on Windows
 ```powershell
@@ -124,7 +132,7 @@ python .\scripts\patch_audiopolicy.py stock.so patched.so
 2. **Standby Wi-Fi wakeups (`WLAN timeout` / `SPM:122 wlan0`):** main remaining screen-off wakeup source (~1h 12m over 12h 39m screen-off after Round 2 tuning).
 3. **Secondary Wi-Fi RSSI roaming threshold:** optional Magisk overlay on `com.android.wifi.resources` if you want smarter auto-connect thresholds instead of toggling manually.
 4. **DumberOS `Aperture.apk` shutter button:** previously noted `android:visibility="gone"` inside DumberOS's stock `Aperture.apk` — unrelated to `RUN_ANY_IN_BACKGROUND`.
-5. **Re-add `enable_doze` module source** under `magisk_modules/` if you ever want a flashable zip for the `TrebleDisableAutoPowerModes.apk` whiteout (currently applied directly on-device at `/data/adb/modules/enable_doze`).
+5. **Configure `dialer-v1.1` CI secrets (optional):** add `LOS_DIALER_APK_URL`, `LOS_MESSAGING_APK_URL`, and `STOCK_AUDIOPOLICY_SO_URL` in GitHub → Settings → Secrets if you want GitHub Actions to build `los_dialer_messaging` automatically on `dialer-v*` tags.
 6. **If a newer DumberOS build drops:** re-verify SHA-256s of `libaudiopolicymanagerdefault.so` and `SpeechVol_AudioParam.xml` before updating `scripts/patch_audiopolicy.py` and `customize.sh`, and re-check whether `NavigationBarControllerImpl.createNavigationBar` is still stubbed.
 
 ---

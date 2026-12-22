@@ -1,0 +1,66 @@
+name: Build Enable Doze Magisk Module
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "magisk_modules/enable_doze/**"
+      - ".github/workflows/build-enable-doze.yml"
+    tags:
+      - "doze-v*"
+  pull_request:
+    paths:
+      - "magisk_modules/enable_doze/**"
+      - ".github/workflows/build-enable-doze.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate module scripts syntax
+        run: |
+          for f in magisk_modules/enable_doze/*.sh magisk_modules/enable_doze/META-INF/com/google/android/update-binary; do
+            sh -n "$f"
+          done
+          echo "All shell scripts passed sh -n."
+
+      - name: Read module version
+        id: meta
+        run: |
+          VER=$(grep '^version=' magisk_modules/enable_doze/module.prop | cut -d= -f2- | tr -d '\r')
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Module version: $VER"
+
+      - name: Package Magisk module zip
+        run: |
+          set -euo pipefail
+          VER="${{ steps.meta.outputs.version }}"
+          STAGE="$RUNNER_TEMP/doze_stage"
+          DIST="$PWD/dist"
+          mkdir -p "$DIST"
+          cp -r magisk_modules/enable_doze "$STAGE"
+          chmod 755 "$STAGE"/*.sh "$STAGE/META-INF/com/google/android/update-binary"
+          ZIP_NAME="qin_f22_enable_doze_${VER}.zip"
+          (cd "$STAGE" && zip -r -9 "$DIST/$ZIP_NAME" .)
+          (cd "$DIST" && sha256sum "$ZIP_NAME" > SHA256SUMS.txt)
+          cat "$DIST/SHA256SUMS.txt"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: enable-doze-${{ steps.meta.outputs.version }}
+          path: dist/*
+
+      - name: Create GitHub Release (on tag doze-v*)
+        if: startsWith(github.ref, 'refs/tags/doze-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

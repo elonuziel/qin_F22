@@ -6,12 +6,13 @@
   Outputs flashable zips into _local_cloud_backup/releases/ (gitignored).
   - For qin_gestures: uses apps/qin_gestures/build.ps1 (if -JavaHome & -SdkRoot are passed),
     or reuses -QinGesturesApk / _local_cloud_backup/prebuilt/qin_gestures/QinGestures.apk.
+  - For enable_doze: packages magisk_modules/enable_doze/ directly (no binaries needed).
   - For los_dialer_messaging: takes official LineageOS 21 Dialer.apk & messaging.apk plus
     stock (or pre-patched) libaudiopolicymanagerdefault.so, verifies SHA-256s, patches the .so
     using scripts/patch_audiopolicy.py, and zips the Magisk module.
 #>
 param(
-    [ValidateSet("all", "gestures", "dialer")]
+    [ValidateSet("all", "gestures", "doze", "dialer")]
     [string]$Target = "all",
     [string]$OutDir = "",
     [string]$JavaHome = $env:JAVA_HOME,
@@ -108,6 +109,15 @@ try {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $apkDst) | Out-Null
         Copy-Item -LiteralPath $QinGesturesApk -Destination $apkDst
         Zip-DirectoryPosix $stage (Join-Path $OutDir "qin_f22_gestures_rotate_edgeback_$ver.zip")
+    }
+
+    if ($Target -in @("all", "doze")) {
+        Write-Host "`n=== Packaging enable_doze ==="
+        $modSrc = Join-Path $repo "magisk_modules\enable_doze"
+        $ver = Get-ModuleVersion (Join-Path $modSrc "module.prop")
+        $stage = Join-Path $tmpRoot "enable_doze"
+        Copy-Item -Recurse -Path $modSrc -Destination $stage
+        Zip-DirectoryPosix $stage (Join-Path $OutDir "qin_f22_enable_doze_$ver.zip")
     }
 
     if ($Target -in @("all", "dialer")) {

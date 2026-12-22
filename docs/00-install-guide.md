@@ -98,24 +98,27 @@ Details: [02-rotation-and-edge-back.md](02-rotation-and-edge-back.md).
   - DumberOS ships `/system/product/overlay/TrebleDisableAutoPowerModes.apk`, which completely disables **Doze** (`light`/`deep`) and **App Standby** (`mAppIdleEnabled=false`).
   - A fabricated overlay (`com.android.shell:EnableAutoPowerModes`) gets wiped on reboot by Android 14, so a Magisk whiteout node (`c 0,0`) is required instead.
   - Trimming background scan toggles, unnecessary Doze whitelists, and WhatsApp JIT churn cuts overnight screen-off drain by ~60%.
-- **How to apply (via `adb shell su`):**
-  1. **Re-enable Doze & App Standby persistently (Magisk whiteout module):**
-     ```sh
-     adb shell su -c '
-       MOD=/data/adb/modules/enable_doze
-       mkdir -p "$MOD/system/product/overlay"
-       cat > "$MOD/module.prop" <<EOF
-     id=enable_doze
-     name=Enable Doze and App Standby (Qin F22)
-     version=v1.0
-     versionCode=1
-     author=local
-     description=Hides TrebleDisableAutoPowerModes.apk via whiteout node so Doze and App Standby work.
-     EOF
-       mknod "$MOD/system/product/overlay/TrebleDisableAutoPowerModes.apk" c 0 0
-       rm -f /data/resource-cache/*TrebleDisableAutoPowerModes* 2>/dev/null || true
-     '
-     ```
+- **How to apply:**
+  1. **Re-enable Doze & App Standby persistently (`enable_doze` v1.0 Magisk module):**
+     - Download `qin_f22_enable_doze_v1.0.zip` from **GitHub → Releases** (tag `doze-v1.0`) — or build it via `scripts/build-local.ps1 -Target doze`.
+     - Open **Magisk → Modules → Install from storage** and select `qin_f22_enable_doze_v1.0.zip` (creates the `c 0,0` whiteout node for `TrebleDisableAutoPowerModes.apk` and clears stale resource cache automatically).
+     - *(Alternative manual `adb shell su` creation if not using the zip:)*
+       ```sh
+       adb shell su -c '
+         MOD=/data/adb/modules/enable_doze
+         mkdir -p "$MOD/system/product/overlay"
+         cat > "$MOD/module.prop" <<EOF
+       id=enable_doze
+       name=Qin F22 Enable Doze & App Standby
+       version=v1.0
+       versionCode=100
+       author=local
+       description=Hides TrebleDisableAutoPowerModes.apk via whiteout node so Doze and App Standby work.
+       EOF
+         mknod "$MOD/system/product/overlay/TrebleDisableAutoPowerModes.apk" c 0 0
+         rm -f /data/resource-cache/*TrebleDisableAutoPowerModes* 2>/dev/null || true
+       '
+       ```
   2. **Compile WhatsApp AOT (stops JIT/GC CPU churn):**
      ```sh
      adb shell su -c "cmd package compile -m speed-profile -f com.whatsapp"
