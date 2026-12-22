@@ -1,0 +1,103 @@
+name: Package Dialer & Call Recording Magisk Module
+
+on:
+  push:
+    tags:
+      - "dialer-v*"
+  workflow_dispatch:
+    inputs:
+      dialer_apk_url:
+        description: "Direct URL to official LineageOS 21 Dialer.apk (falls back to secret LOS_DIALER_APK_URL)"
+        required: false
+        type: string
+      messaging_apk_url:
+        description: "Direct URL to official LineageOS 21 messaging.apk (falls back to secret LOS_MESSAGING_APK_URL)"
+        required: false
+        type: string
+      stock_audiopolicy_so_url:
+        description: "Direct URL to stock or v1.1 libaudiopolicymanagerdefault.so (falls back to secret STOCK_AUDIOPOLICY_SO_URL)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    env:
+      DIALER_SHA256: "44feb0546d210fef3a2545a44d0e73eca8618d10af4985ecece874aecf0c81e9"
+      MESSAGING_SHA256: "6bb3af12af0a9412a518cfe261411dd346e6869e9dd0e2edcb9bf74ab9c4c7da"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate module scripts syntax
+        run: |
+          for f in magisk_modules/los_dialer_messaging/*.sh magisk_modules/los_dialer_messaging/META-INF/com/google/android/update-binary; do
+            sh -n "$f"
+          done
+          echo "All shell scripts passed sh -n."
+
+      - name: Read module version
+        id: meta
+        run: |
+          VER=$(grep '^version=' magisk_modules/los_dialer_messaging/module.prop | cut -d= -f2- | tr -d '\r')
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch, verify, patch, and package module
+        env:
+          DIALER_URL: ${{ inputs.dialer_apk_url || secrets.LOS_DIALER_APK_URL }}
+          MSG_URL: ${{ inputs.messaging_apk_url || secrets.LOS_MESSAGING_APK_URL }}
+          SO_URL: ${{ inputs.stock_audiopolicy_so_url || secrets.STOCK_AUDIOPOLICY_SO_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DIALER_URL" ] || [ -z "$MSG_URL" ] || [ -z "$SO_URL" ]; then
+            echo "::error::Third-party binaries are not committed to git. Set secrets LOS_DIALER_APK_URL, LOS_MESSAGING_APK_URL, and STOCK_AUDIOPOLICY_SO_URL (or pass them via workflow_dispatch inputs)."
+            exit 1
+          fi
+
+          STAGE="$RUNNER_TEMP/dialer_stage"
+          RAW="$RUNNER_TEMP/dialer_inputs"
+          DIST="$PWD/dist"
+          mkdir -p "$RAW" "$DIST"
+          cp -r magisk_modules/los_dialer_messaging "$STAGE"
+          mkdir -p "$STAGE/system/product/priv-app/Dialer" \
+                   "$STAGE/system/product/app/messaging" \
+                   "$STAGE/system/lib64"
+
+          curl -fSL "$DIALER_URL" -o "$STAGE/system/product/priv-app/Dialer/Dialer.apk"
+          curl -fSL "$MSG_URL" -o "$STAGE/system/product/app/messaging/messaging.apk"
+          curl -fSL "$SO_URL" -o "$RAW/libaudiopolicymanagerdefault.so"
+
+          echo "$DIALER_SHA256  $STAGE/system/product/priv-app/Dialer/Dialer.apk" | sha256sum -c -
+          echo "$MESSAGING_SHA256  $STAGE/system/product/app/messaging/messaging.apk" | sha256sum -c -
+
+          python3 scripts/patch_audiopolicy.py \
+            "$RAW/libaudiopolicymanagerdefault.so" \
+            "$STAGE/system/lib64/libaudiopolicymanagerdefault.so"
+
+          chmod 755 "$STAGE"/*.sh "$STAGE/META-INF/com/google/android/update-binary"
+          VER="${{ steps.meta.outputs.version }}"
+          ZIP_NAME="qin_f22_los_dialer_callrec_speaker_fix_${VER}.zip"
+          (cd "$STAGE" && zip -r -9 "$DIST/$ZIP_NAME" .)
+          (cd "$DIST" && sha256sum "$ZIP_NAME" > SHA256SUMS.txt)
+          cat "$DIST/SHA256SUMS.txt"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: los-dialer-messaging-${{ steps.meta.outputs.version }}
+          path: dist/*
+
+      - name: Create GitHub Release (on tag dialer-v*)
+        if: startsWith(github.ref, 'refs/tags/dialer-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
