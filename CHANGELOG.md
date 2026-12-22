@@ -1,0 +1,65 @@
+# Changelog
+
+Chronological log of investigations, fixes, bugs caught, and module releases for the Qin F22 Pro (DumberOS 21 / Android 14).
+
+---
+
+## 2026-12-22 — Repository Reorganization & CI Build Automation
+- Reorganized project into `apps/`, `magisk_modules/`, `docs/`, `scripts/`, and `.github/workflows/`.
+- Isolated all large, third-party, device-unique, and private files into gitignored `_local_cloud_backup/` for personal cloud backup.
+- Redacted phone numbers, home Wi-Fi SSIDs, router IP, and hardcoded local user paths from docs and build scripts.
+- Added `scripts/patch_audiopolicy.py` (reproducible SHA-256-verified 3-byte patcher) and `scripts/build-local.ps1`.
+- Added GitHub Actions workflows for building `qin_gestures` from source and packaging `los_dialer_messaging`.
+- Fixed stale `v1.0` references in `docs/01-dialer-messaging-call-recording.md` and fixed `build.ps1` (`-source 1.8 -target 1.8` for JDK 11+ compatibility with `-cp android.jar`).
+
+## 2026-12-22 — `qin_gestures` v1.4
+- Added multi-button physical keypad long-press bindings (`key_bindings_json`: apps, assistants, contact picker, phone numbers) with automatic migration from v1.3.
+- Added number-key (`0–9`) speed dial (Home screen only by default, or everywhere except Dialer) with Direct call / Open dialer modes.
+- Verified cold-boot operation with zero errors; `CALL_PHONE` and `WRITE_SETTINGS` auto-granted by `service.sh`.
+
+## 2026-12-22 — `qin_gestures` v1.3
+- Tuned corner diagonal swipe to win reliably over Launcher3's `[Gesture Monitor] swipe-up`:
+  - `corner_size_dp`: `42 → 54 dp`
+  - pull threshold: `58 → 38 dp`
+  - angle range widened to `~14°–76°`, earlier `pilferPointers()`.
+- Switched default corner assistant to Gemini overlay (`__gemini_overlay__`).
+
+## 2026-12-22 — `qin_gestures` v1.2
+- Added `Gemini overlay (KEYCODE_ASSIST / 219)` target to both assistant pickers.
+- Documented why Circle to Search (`Omnient`) and `"Ok Google"` hotword are blocked / not recommended on this build (no `soundtrigger` HAL, non-privileged Google App, GMS gating).
+
+## 2026-12-22 — `qin_gestures` v1.1
+- Added bottom-corner diagonal swipe → Assistant (`CornerAssistOverlay`).
+- Added physical keypad long-press → Assistant with short-press replay via `injectInputEvent` and "Detect next key" learning mode.
+- Added independent pickers for corner swipe and keypad long-press assistants.
+
+## 2026-12-22 — `qin_gestures` v1.0
+- Identified root cause of both missing rotate button and dead edge-back gesture: `NavigationBarControllerImpl.createNavigationBar(...)` is a no-op stub in DumberOS `SystemUI.apk`.
+- Reverted Option 1 overlay test cleanly after confirming it had no effect.
+- Built pure-Java `com.qin.gestures` app + root `qin_edge_daemon` (`[Gesture Monitor] edge-swipe` via `InputManagerGlobal.monitorGestureInput`, IPv4 loopback `127.0.0.1:47621`).
+- Verified bottom-left tilt-to-rotate button, left/right edge-back, and vertical edge scroll pass-through after cold reboot.
+
+## 2026-12-21 — Battery Drain Round 2
+- Measured overnight screen-off improvement: **2.16%/hr → 0.87%/hr** (~60% reduction, 96% deep doze).
+- Disabled `wifi_networks_available_notification_on`, `auto_wifi`, and restricted `com.facebook.aura` `RUN_ANY_IN_BACKGROUND`.
+- Tuned OpenWrt `dtim_period=3` and IPv6 RA intervals (`600 / 1800 / 5400`).
+
+## 2026-12-20 — Battery Drain Round 1
+- Discovered `TrebleDisableAutoPowerModes.apk` disabled Doze and App Standby globally.
+- Caught that fabricated overlay `com.android.shell:EnableAutoPowerModes` did not persist across reboot.
+- Replaced with Magisk whiteout module `/data/adb/modules/enable_doze` (`c 0,0`), verified `mLightEnabled=true`, `mDeepEnabled=true`, `mAppIdleEnabled=true` post-reboot.
+- Compiled WhatsApp (`speed-profile`), trimmed Doze whitelists, disabled always-on Wi-Fi/BLE scans and `mobile_data_always_on`.
+- Tested restricting `org.lineageos.aperture` background run (later reverted to `default` after confirming missing shutter button was unrelated).
+
+## 2026-12-20 — `los_dialer_messaging` v1.1 (Silent-Call Fix)
+- **Bug caught in v1.0:** Returning early (`ret`) in `connectTelephonyRxAudioSource()` stopped `audioserver` crashes, **but** prevented creating the HW Rx call patch (`0x80000040 → 0x1/0x2`), causing silent cold calls and zero-filled recordings.
+- **Proper fix:** Restored `connectTelephonyRxAudioSource()` to stock and patched 3 bytes at `0x609F4` in `updateCallRoutingInternal()` (`ad010054` → `0d000014`) to force AOSP's built-in pre-S HW Rx patch path.
+- Verified live two-way audio and non-silent AMR-WB recording with zero `audioserver` crashes.
+
+## 2026-12-19 — `los_dialer_messaging` v1.0 & Initial Device Setup
+- Backed up stock partitions via `mtkclient` and flashed DumberOS `21.0-20261215-UNOFFICIAL-vanilla31` with Magisk `31.1`.
+- Replaced DumberOS-patched Dialer & Messaging with official LineageOS 21 APKs (fixed `dumber.chat` popup and SIM role issues).
+- Enabled 2-row in-call UI via `com.android.shell:incall_2rows` fabricated overlay (`service.sh`).
+- Set `persist.sys.phh.disable_voice_call_in=false` to enable `VOICE_CALL` recording source.
+- Disabled DumberOS's `-18 dB` `VolumeGainMap` attenuation (`/metadata/phh/disable_tel_earpiece`) and patched `SpeechVol_AudioParam.xml` speaker max step from `-4 dB` to `0 dB` (`+22 dB` total).
+- Packaged initial `v1.0` Magisk module *(superseded by `v1.1` on 2026-12-20)*.

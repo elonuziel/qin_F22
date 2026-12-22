@@ -1,0 +1,35 @@
+# Local private/large backups (upload this folder to private cloud, NEVER git)
+/_local_cloud_backup/
+
+# Separate upstream tool clone
+/mtkclient/
+
+# Build outputs & CI artifacts
+**/build/
+/dist/
+*.class
+*.dex
+*.apk
+*.aab
+*.so
+*.zip
+*.tar.gz
+*.img
+*.img.gz
+*.bin
+*.msi
+*.orig
+
+# Signing keys & device state
+*.keystore
+*.jks
+.state
+hwparam.json
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+__pycache__/
+*.pyc

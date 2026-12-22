@@ -1,0 +1,129 @@
+# Qin F22 Pro (DumberOS 21 / Android 14) — Fixes, Modules & Field Guide
+
+A reproducible log, source repository, and step-by-step guide for fixing daily-driver issues on the **DUOQIN F22 Pro** running **DumberOS 21** (LineageOS 21 / Android 14 GSI, `21.0-20261215-UNOFFICIAL-vanilla31`, VNDK 31, Magisk `31.1`).
+
+Built so anyone — or future-me — can understand **what broke**, **why it broke**, **how each fix works**, and **how to rebuild or continue from here**.
+
+---
+
+## Repository Map
+
+```text
+├── README.md                          # This guide
+├── CHANGELOG.md                       # Chronological log (including dead-ends & bug fixes)
+├── .github/workflows/
+│   ├── build-qin-gestures.yml         # Builds QinGestures.apk + Magisk zip from source on GH Actions
+│   └── build-dialer-module.yml        # Verifies, patches & zips los_dialer_messaging on GH Actions
+├── apps/
+│   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
+├── magisk_modules/
+│   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.4)
+│   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
+├── scripts/
+│   ├── patch_audiopolicy.py           # SHA-256-verified 3-byte patcher for libaudiopolicymanagerdefault.so
+│   └── build-local.ps1                # Local Windows builder/packager (POSIX zip paths)
+├── docs/
+│   ├── 01-dialer-messaging-call-recording.md
+│   ├── 02-rotation-and-edge-back.md
+│   ├── 03-battery-drain/
+│   │   ├── BATTERY_DRAIN_FIX_LOG.md
+│   │   ├── openwrt_before_20261221.txt
+│   │   ├── rollback.sh
+│   │   └── snapshots/
+│   └── 04-flashing-and-backups.md
+└── _local_cloud_backup/               # (gitignored) Private/large backups ready for cloud storage
+```
+
+---
+
+## Device Baseline
+
+| Property | Value |
+| --- | --- |
+| Device | DUOQIN F22 Pro (`AGN_1244RO_MT6769S_MX6432`, `mt6768` / `mt6769`) |
+| Architecture | `tdgsi_arm64_ab`, `arm64-v8a`, `ro.vndk.version=31` |
+| Screen | `640×960` @ `320 dpi` (`320×480 dp`, font scale `1.28×`) |
+| ROM | `DumberOS` (`lineage_vanilla31`, Android 14 / SDK 34, `21.0-20261215-UNOFFICIAL-vanilla31`) |
+| Root | Magisk `31.1` (`31100`) |
+| Battery | `charge_full ≈ 2,946 mAh`, healthy (`charge_full_design=294000` is a driver typo) |
+
+---
+
+## What Was Fixed (Quick Index)
+
+### 1. Dialer, Messaging, Native Call Recording & Speakerphone Gain (`v1.1`)
+- **Full write-up:** [docs/01-dialer-messaging-call-recording.md](docs/01-dialer-messaging-call-recording.md)
+- **Module:** `magisk_modules/los_dialer_messaging/`
+- **Problems solved:**
+  - Replaced DumberOS-patched Dialer & Messaging (`dumber.chat` popups) with official LineageOS 21 APKs.
+  - Added `com.android.shell:incall_2rows` fabricated overlay via `service.sh` so the **Record / Add call / Hold** row shows on `320×480 dp`.
+  - Enabled `persist.sys.phh.disable_voice_call_in=false` for hardware two-way call recording (`VOICE_CALL`).
+  - Fixed `audioserver` `SIGABRT` crash **and** v1.0's silent-call bug using a verified 3-byte branch patch at `0x609F4` in `libaudiopolicymanagerdefault.so` (forces AOSP's built-in pre-S HW Rx patch path).
+  - Removed DumberOS's `-18 dB` software attenuation (`/metadata/phh/disable_tel_earpiece`) and raised `SpeechVol_AudioParam.xml` speaker top step from `-4 dB` to `0 dB` (`+22 dB` total vs stock DumberOS!).
+- **Gotcha:** Unlock user 0 once after reboot before tapping **Record** (Android CE storage requirement).
+
+### 2. Tilt-to-Rotate Button, Edge-Back Gestures, Assistant Triggers & Speed Dial (`v1.4`)
+- **Full write-up:** [docs/02-rotation-and-edge-back.md](docs/02-rotation-and-edge-back.md)
+- **Source & Module:** `apps/qin_gestures/` + `magisk_modules/qin_gestures/`
+- **Root cause:** DumberOS's `SystemUI.apk` compiles `NavigationBarControllerImpl.createNavigationBar(...)` to a no-op stub, which kills **both** the floating rotate button **and** SystemUI's `EdgeBackGestureHandler` (and prevents Launcher3 corner-assistant gestures).
+- **Solution:** A lightweight (~57 KB) pure-Java accessibility app + root `app_process` `[Gesture Monitor] edge-swipe` spy daemon providing:
+  - Bottom-left animated tilt-to-rotate suggestion button (works without a software navbar).
+  - Zero-interference left/right edge-back swipe (vertical scrolling & taps pass through).
+  - Bottom-corner diagonal swipe → Assistant (tuned to win over Launcher3's `swipe-up`, default `Gemini overlay`).
+  - Multi-button keypad long-press bindings (apps, assistants, contacts, numbers; short presses replay cleanly).
+  - Number-key `0–9` speed dial (Home screen only by default, or everywhere except Dialer).
+
+### 3. Standby Battery Drain Optimization (2.16%/hr → 0.87%/hr screen-off)
+- **Full write-up:** [docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md)
+- **Rollback script:** [docs/03-battery-drain/rollback.sh](docs/03-battery-drain/rollback.sh)
+- **Key fix:** `TrebleDisableAutoPowerModes.apk` completely disabled Doze and App Standby on DumberOS. Hiding it with a Magisk `c 0,0` whiteout node (`/data/adb/modules/enable_doze`), compiling WhatsApp (`speed-profile`), trimming Doze whitelists, disabling always-on radio scans, and tuning OpenWrt DTIM/RA intervals cut overnight screen-off drain by ~60%.
+
+### 4. Flashing & Local Backups
+- **Guide:** [docs/04-flashing-and-backups.md](docs/04-flashing-and-backups.md)
+- Explains what belongs in `_local_cloud_backup/` (your full MTK stock dump, ROMs, personal app-data backups, signing key, old zips).
+
+---
+
+## Building & Releasing with GitHub Actions
+
+### `qin_gestures` (100% from source — zero secrets needed)
+- Every push to `main` touching `apps/qin_gestures/` or `magisk_modules/qin_gestures/` builds `QinGestures.apk` and `qin_f22_gestures_rotate_edgeback_<ver>.zip` automatically via [`.github/workflows/build-qin-gestures.yml`](.github/workflows/build-qin-gestures.yml).
+- Pushing a tag like `gestures-v1.5` publishes a **GitHub Release** with the zip, APK, and `SHA256SUMS.txt`.
+- **Optional (recommended for seamless upgrades):** add your keystore from `_local_cloud_backup/keys/debug.keystore` as repository secrets:
+  - `QIN_GESTURES_KEYSTORE_B64` (base64 of the keystore file)
+  - `QIN_GESTURES_KEYSTORE_PASS`, `QIN_GESTURES_KEY_ALIAS`, `QIN_GESTURES_KEY_PASS`
+  *(If unset, CI generates a fresh debug keystore for each run.)*
+
+### `los_dialer_messaging` (requires external third-party APKs + stock `.so`)
+- Because LineageOS APKs and the stock system library shouldn't be redistributed in git, [`.github/workflows/build-dialer-module.yml`](.github/workflows/build-dialer-module.yml) runs on `workflow_dispatch` or `dialer-v*` tags, downloads the files from URLs you provide (via inputs or secrets `LOS_DIALER_APK_URL`, `LOS_MESSAGING_APK_URL`, `STOCK_AUDIOPOLICY_SO_URL`), **verifies exact SHA-256 checksums**, runs `scripts/patch_audiopolicy.py`, and packages the flashable zip.
+
+### Building Locally on Windows
+```powershell
+# Package both modules using _local_cloud_backup/ inputs (writes to _local_cloud_backup/releases/)
+powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Target all
+
+# Rebuild qin_gestures from source with an Android SDK + JDK 17
+powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Target gestures -JavaHome "C:\path\to\jdk17" -SdkRoot "C:\path\to\Android\Sdk"
+
+# Patch a stock libaudiopolicymanagerdefault.so standalone
+python .\scripts\patch_audiopolicy.py stock.so patched.so
+```
+
+---
+
+## Where to Continue From Here (Open Items / Ideas)
+
+1. **Ear-check call loudness & earpiece comfort** at `0 dB` speaker step (`SpeechVol_AudioParam.xml`).
+2. **Standby Wi-Fi wakeups (`WLAN timeout` / `SPM:122 wlan0`):** main remaining screen-off wakeup source (~1h 12m over 12h 39m screen-off after Round 2 tuning).
+3. **Secondary Wi-Fi RSSI roaming threshold:** optional Magisk overlay on `com.android.wifi.resources` if you want smarter auto-connect thresholds instead of toggling manually.
+4. **DumberOS `Aperture.apk` shutter button:** previously noted `android:visibility="gone"` inside DumberOS's stock `Aperture.apk` — unrelated to `RUN_ANY_IN_BACKGROUND`.
+5. **Re-add `enable_doze` module source** under `magisk_modules/` if you ever want a flashable zip for the `TrebleDisableAutoPowerModes.apk` whiteout (currently applied directly on-device at `/data/adb/modules/enable_doze`).
+6. **If a newer DumberOS build drops:** re-verify SHA-256s of `libaudiopolicymanagerdefault.so` and `SpeechVol_AudioParam.xml` before updating `scripts/patch_audiopolicy.py` and `customize.sh`, and re-check whether `NavigationBarControllerImpl.createNavigationBar` is still stubbed.
+
+---
+
+## Safety & Verification Checklist Before Editing / Pushing
+
+- Keep `_local_cloud_backup/` and `mtkclient/` **gitignored** (upload `_local_cloud_backup/` only to private cloud storage).
+- Never commit phone numbers, call recordings, `dialer_msg_data_bak.tar.gz`, Wi-Fi SSIDs/router IPs, `nvram.bin`/`proinfo.bin`, or signing keystores.
+- When releasing a new module version, bump `version` & `versionCode` in `module.prop`, update `CHANGELOG.md`, commit, and push the matching tag (`gestures-v*` or `dialer-v*`).
