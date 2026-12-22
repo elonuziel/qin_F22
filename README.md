@@ -23,6 +23,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   ├── patch_audiopolicy.py           # SHA-256-verified 3-byte patcher for libaudiopolicymanagerdefault.so
 │   └── build-local.ps1                # Local Windows builder/packager (POSIX zip paths)
 ├── docs/
+│   ├── 00-install-guide.md            # Start here: step-by-step install, why, verify & rollback
 │   ├── 01-dialer-messaging-call-recording.md
 │   ├── 02-rotation-and-edge-back.md
 │   ├── 03-battery-drain/
@@ -30,7 +31,8 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   │   ├── openwrt_before_20261221.txt
 │   │   ├── rollback.sh
 │   │   └── snapshots/
-│   └── 04-flashing-and-backups.md
+│   ├── 04-flashing-and-backups.md
+│   └── backup-manifest.md             # Exact inventory & SHA-256 checksums for cloud backup
 └── _local_cloud_backup/               # (gitignored) Private/large backups ready for cloud storage
 ```
 
@@ -48,6 +50,11 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 | Battery | `charge_full ≈ 2,946 mAh`, healthy (`charge_full_design=294000` is a driver typo) |
 
 ---
+
+## Quick Start
+
+- **Installing on a phone?** Follow the step-by-step guide: **[docs/00-install-guide.md](docs/00-install-guide.md)** (covers *what*, *why*, *how*, verification, and rollback in order).
+- **Checking your local/cloud backup?** See **[docs/backup-manifest.md](docs/backup-manifest.md)** and run `powershell -ExecutionPolicy Bypass -File .\scripts\verify-backup.ps1`.
 
 ## What Was Fixed (Quick Index)
 

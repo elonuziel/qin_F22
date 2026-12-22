@@ -1,0 +1,171 @@
+# Step-by-Step Install & Setup Guide (Qin F22 Pro / DumberOS 21)
+
+This is the end-to-end guide for setting up a **DUOQIN F22 Pro** running **DumberOS 21** (Android 14 / LineageOS 21 GSI) from scratch — covering **what** each step does, **why** it is needed, **how** to apply it, **how** to verify it, and **how** to undo it.
+
+---
+
+## Prerequisites
+
+- **Device:** DUOQIN F22 Pro (`AGN_1244RO_MT6769S_MX6432`, `mt6768` / `mt6769`, `arm64-v8a`, `ro.vndk.version=31`)
+- **ROM:** DumberOS `21.0-20261215-UNOFFICIAL-vanilla31` (`AP2A.240905.003`, Android 14 / SDK 34)
+- **Root:** Magisk `31.1` (`31100`) installed and working
+- **PC tools (for optional ADB steps):** `adb` with USB debugging enabled and root granted to shell (`adb shell su`)
+
+> [!IMPORTANT]
+> Make a full stock backup via `mtkclient` **before** flashing any ROM or modifying system files. Never share `nvram.bin`, `nvdata.bin`, `proinfo.bin`, `otp.bin`, or app-data backups — see [backup-manifest.md](backup-manifest.md) and [04-flashing-and-backups.md](04-flashing-and-backups.md).
+
+---
+
+## Step 1 — Stock Backup & DumberOS Flashing Baseline
+
+- **Why:** Having a full partition dump lets you unbrick the phone or restore IMEI/calibration (`nvram`, `nvdata`, `proinfo`) if anything ever goes wrong.
+- **How (high level):**
+  1. Install [bkerler/mtkclient](https://github.com/bkerler/mtkclient) + UsbDk (`1.0.22 x64` on Windows).
+  2. Dump all stock partitions (including `super.bin`, `boot_a/b`, `vendor_boot_a/b`, `md1img_a/b`, `nvram`, `nvdata`, `nvcfg`, `protect1/2`, `proinfo`, `otp`, `gpt`, `preloader_*`) into `_local_cloud_backup/mtk_backup/stock_backup/`.
+  3. Decompress and flash DumberOS `dumber_os-20261215-vanilla31-signed.img.gz`, then patch/install Magisk `31.1`.
+  4. Move `_local_cloud_backup/` to private cloud storage (see [backup-manifest.md](backup-manifest.md)) and run:
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File .\scripts\verify-backup.ps1
+     ```
+
+---
+
+## Step 2 — Dialer, Messaging, Call Recording & Speakerphone Fix (`los_dialer_messaging` v1.1)
+
+- **Why:**
+  - DumberOS ships patched Dialer/Messaging APKs that trigger broken `dumber.chat` popups.
+  - The `320×480 dp` screen hides the second in-call button row (**Record / Add call / Hold**).
+  - TrebleDroid sets `persist.sys.phh.disable_voice_call_in=true`, breaking call recording — and flipping it to `false` triggers an `audioserver` `SIGABRT` crash on MT6768 VNDK 31 (and v1.0's early `ret` patch caused silent calls).
+  - DumberOS attenuates in-call speakerphone by **`-18 dB`** via `VolumeGainMap`, plus `SpeechVol_AudioParam.xml` caps the max step at `-4 dB` (`-22 dB` total).
+- **How to install:**
+  1. Get `qin_f22_los_dialer_callrec_speaker_fix_v1.1.zip` (either from your local `_local_cloud_backup/releases/` or built via `.\scripts\build-local.ps1 -Target dialer` — see [README.md](../README.md)).
+  2. Copy the zip to the phone (or `adb push`).
+  3. Open **Magisk → Modules → Install from storage** and select `qin_f22_los_dialer_callrec_speaker_fix_v1.1.zip`.
+  4. Reboot.
+  5. **Unlock the phone once after every reboot before tapping Record** (required for Android credential-encrypted storage).
+- **What the installer checks automatically:**
+  - Aborts cleanly if not Android 14 (`API 34`) / `arm64`.
+  - Verifies SHA-256 of `/system/lib64/libaudiopolicymanagerdefault.so` and `/vendor/etc/audio_param/SpeechVol_AudioParam.xml` — skips those patches safely if your ROM build doesn't match.
+  - Removes/disables Google Phone & Messages and sets LineageOS Dialer & Messaging as default `DIALER` / `SMS` roles once on first boot.
+- **Verify:**
+  - Place a test call → **Record / Add call / Hold** row appears, audio is audible on both earpiece and speakerphone, recording produces a non-silent `.amr` file under `/sdcard/Recordings/Call recordings/`, and `audioserver` stays alive.
+- **Rollback:**
+  - Disable/remove `los_dialer_messaging` in Magisk, optionally run:
+    ```sh
+    adb shell su -c "setprop persist.sys.phh.disable_voice_call_in true"
+    adb shell su -c "cmd overlay disable com.android.shell:incall_2rows"
+    adb shell su -c "rm -f /metadata/phh/disable_tel_earpiece"
+    ```
+  - Reboot.
+
+Details: [01-dialer-messaging-call-recording.md](01-dialer-messaging-call-recording.md).
+
+---
+
+## Step 3 — Rotate Button, Edge-Back, Corner Assistant & Speed Dial (`qin_gestures` v1.4)
+
+- **Why:**
+  - DumberOS's `SystemUI.apk` compiles `NavigationBarControllerImpl.createNavigationBar(...)` to a no-op stub, which kills **all three** of: the tilt-to-rotate suggestion button, left/right edge-back gestures, and Launcher3 corner-assistant swipes.
+  - LineageOS Dialer also has no built-in number-key speed-dial UI.
+- **How to install:**
+  1. Download `qin_f22_gestures_rotate_edgeback_v1.4.zip` from **GitHub → Releases** (tag `gestures-v1.4`) — or build it with GitHub Actions / `scripts/build-local.ps1`.
+  2. Open **Magisk → Modules → Install from storage** and select the zip.
+  3. Reboot.
+- **First-time setup inside the *Qin Gestures* app:**
+  - Confirm status reads: `Service: Active`, `Modify settings: Granted`, `Edge monitor: Active (monitor)`.
+  - `service.sh` auto-enables the AccessibilityService (preserving existing services like Bitwarden and BankIdKeyService) and auto-grants `WRITE_SETTINGS` + `CALL_PHONE`.
+  - Configure:
+    - **Rotate button:** keep auto-rotate OFF; optionally enable `allow 180° upside-down` and adjust timeout.
+    - **Corner swipe → Assistant:** pick `Gemini overlay (KEYCODE_ASSIST)` (or Blue Line Console / Google Assistant / Aura).
+    - **Keypad long-press bindings:** add any physical key (presets or **Detect next physical key press…**) → app, assistant, contact, or phone number. (`Power` and `Volume` are never intercepted.)
+    - **Speed dial (`0–9`):** leave scope on **Home screen only** to avoid conflicts when typing digits in apps, and choose **Direct call** or **Open dialer**.
+- **Verify:**
+  - Tilt phone with auto-rotate off → bottom-left rotate button appears.
+  - Swipe inward from left/right edge → navigates Back.
+  - Vertical scroll near edge → passes straight through to the app.
+  - Swipe diagonally up-inward from bottom corners → opens Assistant; straight-up center swipe → goes Home.
+  - `adb shell su -c "dumpsys input"` shows both `[Gesture Monitor] edge-swipe` and `[Gesture Monitor] swipe-up`.
+- **Rollback:**
+  - Disable/remove `qin_gestures` in Magisk (runs `uninstall.sh`, stops `qin_edge_daemon`, and removes only `com.qin.gestures/` from `enabled_accessibility_services`) and reboot.
+
+Details: [02-rotation-and-edge-back.md](02-rotation-and-edge-back.md).
+
+---
+
+## Step 4 — Standby Battery Drain Fixes (~2.16%/hr → ~0.87%/hr)
+
+- **Why:**
+  - DumberOS ships `/system/product/overlay/TrebleDisableAutoPowerModes.apk`, which completely disables **Doze** (`light`/`deep`) and **App Standby** (`mAppIdleEnabled=false`).
+  - A fabricated overlay (`com.android.shell:EnableAutoPowerModes`) gets wiped on reboot by Android 14, so a Magisk whiteout node (`c 0,0`) is required instead.
+  - Trimming background scan toggles, unnecessary Doze whitelists, and WhatsApp JIT churn cuts overnight screen-off drain by ~60%.
+- **How to apply (via `adb shell su`):**
+  1. **Re-enable Doze & App Standby persistently (Magisk whiteout module):**
+     ```sh
+     adb shell su -c '
+       MOD=/data/adb/modules/enable_doze
+       mkdir -p "$MOD/system/product/overlay"
+       cat > "$MOD/module.prop" <<EOF
+     id=enable_doze
+     name=Enable Doze and App Standby (Qin F22)
+     version=v1.0
+     versionCode=1
+     author=local
+     description=Hides TrebleDisableAutoPowerModes.apk via whiteout node so Doze and App Standby work.
+     EOF
+       mknod "$MOD/system/product/overlay/TrebleDisableAutoPowerModes.apk" c 0 0
+       rm -f /data/resource-cache/*TrebleDisableAutoPowerModes* 2>/dev/null || true
+     '
+     ```
+  2. **Compile WhatsApp AOT (stops JIT/GC CPU churn):**
+     ```sh
+     adb shell su -c "cmd package compile -m speed-profile -f com.whatsapp"
+     ```
+  3. **Trim unnecessary Doze whitelists (adjust if you use these apps for push sync):**
+     ```sh
+     adb shell su -c "cmd deviceidle whitelist -com.dumbermini.apps"
+     adb shell su -c "cmd deviceidle whitelist -com.aurora.store"
+     ```
+  4. **Disable always-on radio scanning & auto-wakeups:**
+     ```sh
+     adb shell su -c "settings put global wifi_scan_always_enabled 0"
+     adb shell su -c "settings put global ble_scan_always_enabled 0"
+     adb shell su -c "settings put global mobile_data_always_on 0"
+     adb shell su -c "settings put global wifi_wakeup_enabled 0"
+     adb shell su -c "settings put global wifi_networks_available_notification_on 0"
+     adb shell su -c "settings put global auto_wifi 0"
+     ```
+  5. **Optional — restrict background run for noisy apps:**
+     ```sh
+     adb shell su -c "cmd appops set com.facebook.aura RUN_ANY_IN_BACKGROUND ignore"
+     ```
+     *(Do **not** restrict `org.lineageos.aperture` — it didn't cause the missing shutter button bug.)*
+  6. **Reboot.**
+- **Verify after reboot:**
+  ```sh
+  adb shell su -c "dumpsys deviceidle | grep -E 'mLightEnabled|mDeepEnabled'"
+  adb shell su -c "dumpsys usagestats | grep -m1 mAppIdleEnabled"
+  adb shell su -c "ls /system/product/overlay/TrebleDisableAutoPowerModes.apk"
+  ```
+  Expect `mLightEnabled=true`, `mDeepEnabled=true`, `mAppIdleEnabled=true`, and `No such file or directory`.
+- **Rollback:**
+  - Push and run [03-battery-drain/rollback.sh](03-battery-drain/rollback.sh), then reboot.
+
+Details: [03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](03-battery-drain/BATTERY_DRAIN_FIX_LOG.md).
+
+---
+
+## Step 5 (Optional) — OpenWrt Router Wi-Fi Tuning
+
+- **Why:** Reduces Wi-Fi standby wakeups (`WLAN timeout` / `SPM:122 wlan0`) on battery-powered Android phones connected to your home AP.
+- **How (on OpenWrt via SSH):**
+  ```sh
+  uci set wireless.default_radio0.dtim_period='3'
+  uci set dhcp.lan.ra_mininterval='600'
+  uci set dhcp.lan.ra_maxinterval='1800'
+  uci set dhcp.lan.ra_lifetime='5400'
+  uci commit wireless
+  uci commit dhcp
+  /etc/init.d/odhcpd reload
+  wifi reload
+  ```
+- **Rollback:** delete those 4 UCI keys, commit, and reload (see [03-battery-drain/openwrt_before_20261221.txt](03-battery-drain/openwrt_before_20261221.txt)).
