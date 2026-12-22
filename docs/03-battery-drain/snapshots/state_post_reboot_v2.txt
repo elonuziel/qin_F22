@@ -1,0 +1,48 @@
+﻿=== POST-REBOOT #2 META ===
+Sun Dec 20 18:07:43 IST 2026
+ 18:07:43 up 1 min,  0 users,  load average: 17.18, 4.80, 1.65
+=== KEYGUARD CHECK ===
+    mShowingDream=false mDreamingLockscreen=false
+    isKeyguardShowing=false
+=== CHECK IF TrebleDisableAutoPowerModes.apk IS HIDDEN ===
+ls: /system/product/overlay/TrebleDisableAutoPowerModes.apk: No such file or directory
+ls: /product/overlay/TrebleDisableAutoPowerModes.apk: No such file or directory
+=== OVERLAY LOOKUP config_enableAutoPowerModes ===
+Resolution for 0x08020003 
+	For config - mcc425-mnc2-en-rGB-ldltr-sw320dp-w320dp-h452dp-small-notlong-notround-nowidecg-lowdr-port-uiModeType=1-notnight-xhdpi-finger-keyssoft-nokeys-dpad-960x640-v34
+	Found initial: /system/product/overlay/framework-res__arm64_bvN__auto_generated_rro_product.apk #7
+	Overlaid: /system/product/overlay/framework-res__arm64_bvN__auto_generated_rro_product.apk #7
+Best matching is from default configuration of android.auto_generated_rro_product__
+true
+(no disableautopowermodes overlay active)
+=== DEVICEIDLE ===
+light=1 deep=1
+  mLightEnabled=true  mDeepEnabled=true
+  mState=ACTIVE mLightState=ACTIVE
+=== DEVICEIDLE USER WHITELIST ===
+user,ws.xsoh.etar,10212
+=== APPIDLE ===
+mAppIdleEnabled=true mIsCharging=true
+=== STANDBY BUCKETS ===
+com.whatsapp=50
+com.dumbermini.apps=50
+com.aurora.store=50
+org.lineageos.aperture=50
+com.tranzmate=50
+com.facebook.aura=50
+com.google.android.gms=5
+com.waze=50
+com.metrolist.music=10
+=== SETTINGS GLOBAL ===
+wifi_scan_always_enabled=0
+ble_scan_always_enabled=0
+mobile_data_always_on=0
+wifi_wakeup_enabled=0
+=== APPOPS ===
+RUN_ANY_IN_BACKGROUND: ignore
+=== WHATSAPP DEXOPT ===
+Dexopt state:
+  [com.whatsapp]
+    path: /data/app/~~UGioPp1trvWhmniBhRWetg==/com.whatsapp-e2jbgxKrb_JhV9Zer4KCIg==/base.apk
+      arm64: [status=speed-profile] [reason=cmdline] [primary-abi]
+=== CRASH BUFFER ===

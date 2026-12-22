@@ -1,0 +1,52 @@
+﻿=== UNLOCK ===
+=== KEYGUARD CHECK ===
+      showing=false
+        mIsShowing=false
+    mIsImeShowing=false
+    mShowingDream=false mDreamingLockscreen=false
+    isKeyguardShowing=false
+        mImeShowing=false
+=== POST-REBOOT META ===
+Sun Dec 20 18:05:32 IST 2026
+ 18:05:32 up 1 min,  0 users,  load average: 19.59, 5.33, 1.82
+=== OVERLAY LOOKUP config_enableAutoPowerModes ===
+Resolution for 0x0b010000 
+	For config - mcc425-mnc2-en-rGB-ldltr-sw320dp-w320dp-h452dp-small-notlong-notround-nowidecg-lowdr-port-uiModeType=1-notnight-xhdpi-finger-keyssoft-nokeys-dpad-960x640-v34
+	Found initial: /system/product/overlay/TrebleDisableAutoPowerModes.apk #10
+	Overlaid: /system/product/overlay/TrebleDisableAutoPowerModes.apk #10
+Best matching is from default configuration of me.phh.treble.overlay.disableautopowermodes
+false
+[x] me.phh.treble.overlay.disableautopowermodes
+=== DEVICEIDLE ===
+light=0 deep=0
+  mLightEnabled=false  mDeepEnabled=false
+  mState=ACTIVE mLightState=ACTIVE
+=== DEVICEIDLE USER WHITELIST ===
+user,ws.xsoh.etar,10212
+=== APPIDLE ===
+mAppIdleEnabled=false mIsCharging=true
+=== STANDBY BUCKETS ===
+com.whatsapp=5
+com.dumbermini.apps=5
+com.aurora.store=5
+org.lineageos.aperture=5
+com.tranzmate=5
+com.facebook.aura=5
+com.google.android.gms=5
+com.waze=5
+com.metrolist.music=5
+=== SETTINGS GLOBAL ===
+wifi_scan_always_enabled=0
+ble_scan_always_enabled=0
+mobile_data_always_on=0
+wifi_wakeup_enabled=0
+app_standby_enabled=null
+adaptive_battery_management_enabled=null
+=== APPOPS ===
+RUN_ANY_IN_BACKGROUND: ignore
+=== WHATSAPP DEXOPT ===
+Dexopt state:
+  [com.whatsapp]
+    path: /data/app/~~UGioPp1trvWhmniBhRWetg==/com.whatsapp-e2jbgxKrb_JhV9Zer4KCIg==/base.apk
+      arm64: [status=speed-profile] [reason=cmdline] [primary-abi]
+=== CHECK IF ANY CRASH/ERROR IN LOGCAT ===

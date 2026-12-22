@@ -1,0 +1,35 @@
+# OpenWrt ("<HOME_SSID>") Pre-Change Snapshot — 2026-12-21
+# Router: <ROUTER_IP> — OpenWrt 25.12.6 r33311-981c978eff (ramips/mt7620)
+# Full untouched config backups stored on router at:
+#   /root/backup_phone_wifi_20261221/wireless.orig
+#   /root/backup_phone_wifi_20261221/dhcp.orig
+# (No passwords or Wi-Fi keys stored in this workspace file.)
+
+[wireless.default_radio0]
+ssid='<HOME_SSID>'
+dtim_period=<unset>   # /var/run/hostapd-phy0.conf effective value was dtim_period=2
+beacon_int=100
+uapsd_advertisement_enabled=1
+
+[dhcp.lan]
+ra='server'
+ra_slaac='1'
+ra_flags='managed-config' 'other-config'
+ra_mininterval=<unset>   # odhcpd default ~200s
+ra_maxinterval=<unset>   # odhcpd default ~600s
+ra_lifetime=<unset>      # odhcpd default ~1800s
+
+[observed daemons]
+- No Avahi, umdns, miniupnpd, minidlna, or wsdd running.
+- ksmbd.mountd is running (left untouched).
+- /sys/class/net/br-lan/bridge/multicast_snooping = 0 (left untouched).
+
+[rollback commands on OpenWrt]
+uci delete wireless.default_radio0.dtim_period
+uci delete dhcp.lan.ra_mininterval
+uci delete dhcp.lan.ra_maxinterval
+uci delete dhcp.lan.ra_lifetime
+uci commit wireless
+uci commit dhcp
+/etc/init.d/odhcpd reload
+wifi reload

@@ -1,0 +1,93 @@
+# Battery Drain Analysis & Fixes — Qin F22 Pro (DumberOS 14)
+
+- **Date:** 2026-12-20
+- **Device:** DUOQIN F22 Pro (`AGN_1244RO_MT6769S_MX6432`, `mt6768`)
+- **Build:** `dumberos_vanilla31-userdebug 14 AP2A.240905.003 eng.michal.20261215.142727`
+- **Root:** Magisk `31.1:MAGISK:R`
+- **Battery hardware:** Healthy (`charge_full=2946000 uAh`, `cycle_count=1`, `health=Good`)
+  - Note: `charge_full_design=294000` is a missing-zero driver typo.
+- **Snapshots:**
+  - Before (note: temporary `EnableAutoPowerModes` overlay was active during this snapshot; original pre-session values are in the table below): [snapshots/state_before.txt](snapshots/state_before.txt)
+  - After (pre-reboot): [snapshots/state_after.txt](snapshots/state_after.txt)
+  - Post-reboot #1 (caught that fabricated overlay did not persist): [snapshots/state_post_reboot.txt](snapshots/state_post_reboot.txt)
+  - Post-reboot #2 (**verified final state**): [snapshots/state_post_reboot_v2.txt](snapshots/state_post_reboot_v2.txt)
+  - Full rollback script: [rollback.sh](rollback.sh)
+
+---
+
+## Baseline Measurements (`dumpsys batterystats --charged`, ~20h 51m on battery)
+- **Screen-off drain:** `943 mAh` (`32%`) over `14h 47m` (~**2.16%/hr** / ~64 mAh/hr; Power Save ON 95.4% of time).
+  - Pure screen-off steps: quietest ~1.14%/hr (#38–#40), active background ~1.7–2.6%/hr, spike 15.4%/hr (#64).
+- **Screen-off awake ratio:** `7h 06m 45s` CPU awake out of `14h 47m 48s` screen-off (**~48%**).
+- **Screen-on drain:** Weighted pure screen-on steps **18.37%/hr** (~5.4 hrs 100→0%) with 75.7% at `dark` brightness.
+- **Cumulative discharge (`3918 mAh`):** Spans multiple partial cycles (no 100% reset; `acc` pauses charging at 75%). `me.phh.treble.overlay.doov.r77pro` supplies `xml/power_profile`, causing skewed per-component mAh estimates.
+
+---
+
+## Changes Applied
+
+| # | Area | Setting / Target | Before (original) | After | Rollback |
+|---|------|------------------|-------------------|-------|----------|
+| 1 | Doze & App Standby | Magisk module `/data/adb/modules/enable_doze` (whiteout `c 0,0` hiding `/system/product/overlay/TrebleDisableAutoPowerModes.apk`) | Overridden to `false` by `TrebleDisableAutoPowerModes.apk` (`mLightEnabled=false`, `mDeepEnabled=false`, `mAppIdleEnabled=false`, all apps bucket `5`) | `TrebleDisableAutoPowerModes.apk` hidden cleanly; `config_enableAutoPowerModes` = `true` from `android.auto_generated_rro_product__`; **`mLightEnabled=true`, `mDeepEnabled=true`, `mAppIdleEnabled=true` verified across reboot** | `rm -rf /data/adb/modules/enable_doze` (or disable in Magisk Manager) + reboot |
+| 2 | WhatsApp JIT/GC churn | `com.whatsapp` dexopt | `status=verify` (`base.odex` 1.1 MB; JIT TID 4970 + GC TID 4971 top CPU threads) | `status=speed-profile` (`base.odex` 75.5 MB, `base.art` 4.3 MB) | `cmd package compile -m verify -f com.whatsapp` (also resets naturally on update) |
+| 3a | Doze user whitelist | `com.dumbermini.apps` | Whitelisted (`SyncService$Job` held `1h 16m 42s` wakelock, 10-min timeouts, 1,030 notifications) | Removed from user whitelist (still syncs when opened or in maintenance windows) | `cmd deviceidle whitelist +com.dumbermini.apps` |
+| 3b | Doze user whitelist | `com.aurora.store` | Whitelisted (398 notification posts, `1h 02m` job time) | Removed from user whitelist | `cmd deviceidle whitelist +com.aurora.store` |
+| 4a | Always-on Wi-Fi scan | `global/wifi_scan_always_enabled` | `1` | `0` | `settings put global wifi_scan_always_enabled 1` |
+| 4b | Always-on BLE scan | `global/ble_scan_always_enabled` | `1` | `0` | `settings put global ble_scan_always_enabled 1` |
+| 4c | Cellular data always on | `global/mobile_data_always_on` | `1` | `0` | `settings put global mobile_data_always_on 1` |
+| 4d | Wi-Fi auto-wakeup | `global/wifi_wakeup_enabled` | `1` | `0` | `settings put global wifi_wakeup_enabled 1` |
+| 5 | Camera sensor leak | `org.lineageos.aperture` `RUN_ANY_IN_BACKGROUND` | `allow` (held Accelerometer `7h 53m` realtime in background) | Initially set `ignore`, then **reverted to `default`** (+ bucket `active`) while debugging missing shutter button; confirmed unrelated (button is `android:visibility="gone"` inside DumberOS `Aperture.apk`) | Already reverted (`default`) |
+
+---
+
+## Verified But Intentionally Left Untouched
+- **microG GCM (`com.google.android.gms` `0.3.18`):** Checked `gcmstatus` — `com.whatsapp` is cleanly registered (`register_id` len `142`, `67` messages delivered, empty `last_error`, `allow_register=1`, `wake_for_delivery=1`).
+- **Calendar whitelist:** Kept `ws.xsoh.etar` whitelisted so reminders stay timely.
+- **WhatsApp companion history sync:** `HistorySyncCompanionWorker` ran 55 times since fresh install (`2026-12-19 19:43`, updated `2026-12-20 01:55`) — one-time initial sync, left to finish naturally.
+- **Moovit (`com.tranzmate`):** Had `1h 31m 58s` accelerometer use; left unrestricted so background transit alerts don't break.
+  - Optional later: `cmd appops set com.tranzmate RUN_ANY_IN_BACKGROUND ignore`
+- **Audio HAL (`android.hardware.audio.service.mediatek`):** All 4 `AudioFlinger` output threads are cleanly in `Standby: yes` with `0` active tracks right now; the `39m 36s` CPU in `batterystats` was likely from calls/recording/testing across the 17 reboots.
+- **Preferred network mode (`preferred_network_mode=9`):** Left untouched to avoid breaking VoLTE/calls on Cellcom IL (device was OOS `19.5%` in the previous window).
+- **`acc` Magisk module (`accd.sh`):** Left untouched (minor CPU: ~`5m` total `sh` across 20h).
+- **`treble-overlay-doov-r77pro.apk` (`power_profile.xml`):** Left untouched (only affects mAh estimates, not real drain).
+
+---
+
+## Post-Reboot Verification (2026-12-20 18:07 IST)
+- **Reboot #1 (`snapshots/state_post_reboot.txt`):** Confirmed the initial fabricated overlay (`com.android.shell:EnableAutoPowerModes`) was cleared by Android 14 on reboot, reverting `config_enableAutoPowerModes` to `false`. All other changes persisted.
+- **Fix:** Replaced with Magisk module `/data/adb/modules/enable_doze` using a `c 0,0` whiteout node at `system/product/overlay/TrebleDisableAutoPowerModes.apk` (zero `/system` modification, removable in Magisk Manager) and deleted the stale idmap cache.
+- **Reboot #2 (`snapshots/state_post_reboot_v2.txt`):** All checks passed with **zero crashes**:
+  - `TrebleDisableAutoPowerModes.apk`: hidden (`No such file or directory`)
+  - `config_enableAutoPowerModes`: `true` (via `android.auto_generated_rro_product__`)
+  - `deviceidle`: `light=1`, `deep=1` (`mLightEnabled=true`, `mDeepEnabled=true`)
+  - `mAppIdleEnabled`: `true` (first time enabled!)
+  - Standby buckets: `com.google.android.gms=5` (EXEMPTED), `com.metrolist.music=10` (ACTIVE); others start at `50` until next launch, then settle naturally.
+  - User Doze whitelist: `ws.xsoh.etar` only
+  - Global settings: `wifi_scan_always_enabled=0`, `ble_scan_always_enabled=0`, `mobile_data_always_on=0`, `wifi_wakeup_enabled=0`
+  - `org.lineageos.aperture`: `RUN_ANY_IN_BACKGROUND: ignore` *(subsequently reverted to `default` while debugging missing shutter button)*
+  - `com.whatsapp`: `Dexopt state: [status=speed-profile]`
+
+## Follow-up Monitoring & Overnight Results (2026-12-21 13:30 IST)
+- **Continuous uptime:** `18h 36m` (no reboots since `2026-12-20 18:54`, zero new tombstones).
+- **Screen-off delta (`23:07` → `13:30`, `+12h 39m` screen-off):** **`+324 mAh` = `25.6 mAh/hr` (`0.87%/hr`)**, down ~60% from **`2.16%/hr`** baseline.
+  - `Device full idling`: `2h 06m` → **`14h 18m`** (`+12h 12m`, ~96% of screen-off; longest stretch `4h 00m`).
+  - `Device deep doze discharge`: `118` → **`412 mAh`** (`+294 mAh`).
+  - Quiet overnight steps: `+2h 38m` (`to 73`), `+1h 55m` (`to 71`), `+1h 32m` (`to 70`), `+1h 09m` (`to 69`), `+1h 03m` (`to 68`).
+- **Remaining wakeup source:** `WLAN timeout` added `+1h 15m 22s` (`+10,839×`), `SPM:122 wlan0` `5,256` wakeups (`1h 11m 48s`).
+
+---
+
+## Round 2: Low-Risk Phone Wi-Fi Cleanups & OpenWrt Tuning (2026-12-21)
+
+Backup of OpenWrt original UCI files is on the router at `/root/backup_phone_wifi_20261221/` (`wireless.orig`, `dhcp.orig`); non-secret summary in [openwrt_before_20261221.txt](openwrt_before_20261221.txt).
+
+| # | Target | Setting | Before | After | Rollback |
+|---|--------|---------|--------|-------|----------|
+| 6a | Phone | `global/wifi_networks_available_notification_on` | `1` | `0` | `settings put global wifi_networks_available_notification_on 1` |
+| 6b | Phone | `global/auto_wifi` | `1` | `0` | `settings put global auto_wifi 1` |
+| 6c | Phone | `com.facebook.aura` `RUN_ANY_IN_BACKGROUND` | `default` (`allow`) | `ignore` | `cmd appops set com.facebook.aura RUN_ANY_IN_BACKGROUND default` |
+| 7a | OpenWrt (`<ROUTER_IP>`) | `wireless.default_radio0.dtim_period` (`<HOME_SSID>`) | unset (effective `2` in `hostapd`) | `3` (verified live in `/var/run/hostapd-phy0.conf`) | `uci delete wireless.default_radio0.dtim_period; uci commit wireless; wifi reload` |
+| 7b | OpenWrt (`<ROUTER_IP>`) | `dhcp.lan.ra_mininterval` / `ra_maxinterval` / `ra_lifetime` | unset (odhcpd defaults ~200/600/1800s) | `600` / `1800` / `5400` | Delete the 3 UCI keys, `uci commit dhcp`, `/etc/init.d/odhcpd reload` |
+
+- **Verified no mDNS/UPnP noise on OpenWrt:** No Avahi, `umdns`, `miniupnpd`, `minidlna`, or `wsdd` running. `ksmbd` (SMB sharing) was left untouched.
+- **Intentionally left unchanged pending user choice:** `<SECONDARY_SSID>` Wi-Fi auto-connect was left enabled because the user asked to keep connecting to `<SECONDARY_SSID>` when signal is strong (see options: disable auto-connect manually vs Magisk global RSSI overlay on `com.android.wifi.resources`).

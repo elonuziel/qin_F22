@@ -1,0 +1,38 @@
+﻿=== AFTER META ===
+Sun Dec 20 18:02:35 IST 2026
+=== OVERLAY LOOKUP config_enableAutoPowerModes ===
+Resolution for 0x0b010000 
+	For config - mcc425-mnc2-en-rGB-ldltr-sw320dp-w320dp-h452dp-small-notlong-notround-nowidecg-lowdr-port-uiModeType=1-notnight-xhdpi-finger-keyssoft-nokeys-dpad-960x640-v34
+	Found initial: /system/product/overlay/TrebleDisableAutoPowerModes.apk #10
+	Overlaid: /system/product/overlay/TrebleDisableAutoPowerModes.apk #10
+	Overlaid inline: /data/resource-cache/com.android.shell-EnableAutoPowerModes-BRfZ.frro #20
+Best matching is from default configuration of android
+true
+=== DEVICEIDLE ===
+light=1 deep=1
+  mLightEnabled=true  mDeepEnabled=true
+  mState=ACTIVE mLightState=ACTIVE
+=== DEVICEIDLE USER WHITELIST ===
+user,ws.xsoh.etar,10212
+=== APPIDLE ===
+mAppIdleEnabled=false mIsCharging=false
+=== SETTINGS GLOBAL ===
+wifi_scan_always_enabled=0
+ble_scan_always_enabled=0
+mobile_data_always_on=0
+wifi_wakeup_enabled=0
+app_standby_enabled=null
+adaptive_battery_management_enabled=null
+=== APPOPS ===
+RUN_ANY_IN_BACKGROUND: ignore
+=== WHATSAPP OAT ===
+total 201648
+drwxr-x--x 2 system system        4096 2026-12-20 18:02 .
+drwxr-x--x 3 system system        4096 2026-12-20 01:55 ..
+-rw-r----- 1 system all_a228   4295296 2026-12-20 18:02 base.art
+-rw-r----- 1 system all_a228  75484528 2026-12-20 18:02 base.odex
+-rw-r----- 1 system all_a228 126689228 2026-12-20 18:02 base.vdex
+Dexopt state:
+  [com.whatsapp]
+    path: /data/app/~~UGioPp1trvWhmniBhRWetg==/com.whatsapp-e2jbgxKrb_JhV9Zer4KCIg==/base.apk
+      arm64: [status=speed-profile] [reason=cmdline] [primary-abi]

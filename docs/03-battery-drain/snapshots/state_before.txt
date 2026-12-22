@@ -1,0 +1,204 @@
+﻿=== BACKUP META ===
+Sun Dec 20 18:01:44 IST 2026
+dumberos_vanilla31-userdebug 14 AP2A.240905.003 eng.michal.20261215.142727
+F22 Pro
+=== OVERLAYS (android) ===
+android
+[x] android.auto_generated_rro_vendor__
+[x] com.mediatek.frameworkresoverlay
+[x] com.mediatek.FrameworkResOverlayExt
+[x] org.lineageos.aperture.frameworksbaseoverlay
+[x] org.lineageos.glimpse.frameworksbaseoverlay
+[x] android.auto_generated_characteristics_rro
+[x] android.auto_generated_rro_product__
+[x] me.phh.treble.overlay.nightmode
+[x] me.phh.treble.overlay.doov.r77pro
+[x] me.phh.treble.overlay.disableautopowermodes
+[x] eu.dumbdroid.overlay.androidauto
+[x] me.phh.treble.overlay.highpriomisc
+[ ] com.android.internal.display.cutout.emulation.noCutout
+[ ] com.android.internal.display.cutout.emulation.corner
+[ ] org.lineageos.overlay.customization.blacktheme
+[ ] com.android.internal.display.cutout.emulation.double
+[ ] com.android.theme.icon.pebble
+[ ] com.android.theme.icon.square
+[ ] com.android.internal.systemui.navbar.gestural_wide_back
+[ ] com.android.theme.icon.vessel
+[ ] com.android.internal.display.cutout.emulation.noCutoutGSI
+[ ] com.android.theme.icon.taperedrect
+[ ] com.android.theme.icon_pack.rounded.android
+[ ] com.android.internal.display.cutout.emulation.hole
+[ ] com.android.internal.display.cutout.emulation.none
+[ ] com.android.internal.display.cutout.emulation.tall
+[ ] com.android.internal.systemui.navbar.threebutton
+[ ] com.android.internal.systemui.navbar.twobutton
+[ ] com.android.internal.systemui.navbar.gestural_extra_wide_back
+[ ] org.lineageos.overlay.font.rubik
+[ ] com.android.theme.icon.teardrop
+[ ] com.android.theme.icon_pack.sam.android
+[ ] com.android.theme.font.notoserifsource
+[ ] com.android.theme.icon_pack.filled.android
+[ ] com.android.internal.display.cutout.emulation.waterfall
+[ ] com.android.internal.systemui.navbar.transparent
+[ ] com.android.theme.icon_pack.kai.android
+[ ] org.lineageos.overlay.customization.navbar.nohint
+[ ] com.android.role.notes.enabled
+[ ] org.lineageos.overlay.font.lato
+[ ] me.phh.treble.overlay.navbar
+[ ] com.android.internal.display.cutout.emulation.avoidAppsInCutout
+[ ] com.android.theme.icon.squircle
+[ ] com.android.theme.icon_pack.victor.android
+[x] com.android.internal.systemui.navbar.gestural
+[ ] com.android.theme.icon.roundedrect
+[ ] com.android.internal.systemui.navbar.gestural_narrow_back
+[ ] com.android.theme.icon_pack.circular.android
+[x] com.android.systemui:neutral
+[x] com.android.systemui:accent
+[x] com.android.systemui:dynamic
+[x] com.android.shell:EnableAutoPowerModes
+=== DEVICEIDLE WHITELIST ===
+system-excidle,com.android.providers.calendar,10119
+system-excidle,com.stevesoltys.seedvault,10181
+system-excidle,com.android.providers.downloads,10107
+system-excidle,com.android.messaging,10163
+system-excidle,me.phh.treble.app,1000
+system-excidle,com.android.cellbroadcastreceiver,10114
+system-excidle,com.google.android.gms,10156
+system-excidle,com.android.proxyhandler,10111
+system-excidle,com.android.cellbroadcastreceiver.module,10201
+system-excidle,com.android.imsserviceentitlement,10150
+system-excidle,com.android.shell,2000
+system-excidle,com.android.emergency,10178
+system-excidle,com.android.deskclock,10168
+system-excidle,com.android.providers.contacts,10108
+system-excidle,com.android.devicelockcontroller,10192
+system,com.android.providers.calendar,10119
+system,com.stevesoltys.seedvault,10181
+system,com.android.providers.downloads,10107
+system,com.android.messaging,10163
+system,me.phh.treble.app,1000
+system,com.android.cellbroadcastreceiver,10114
+system,com.google.android.gms,10156
+system,com.android.cellbroadcastreceiver.module,10201
+system,com.android.shell,2000
+system,com.android.emergency,10178
+system,com.android.deskclock,10168
+system,com.android.devicelockcontroller,10192
+user,com.aurora.store,10215
+user,ws.xsoh.etar,10212
+user,com.dumbermini.apps,10154
+=== DEVICEIDLE ENABLED ===
+light=1 deep=1
+=== APPIDLE ===
+mAppIdleEnabled=false mIsCharging=false
+=== SETTINGS GLOBAL ===
+low_power=0
+low_power_sticky=1
+low_power_trigger_level=30
+wifi_scan_always_enabled=1
+ble_scan_always_enabled=1
+mobile_data_always_on=1
+adaptive_battery_management_enabled=null
+app_standby_enabled=null
+stay_on_while_plugged_in=0
+wifi_sleep_policy=2
+device_idle_constants=null
+wifi_wakeup_enabled=1
+preferred_network_mode=9
+preferred_network_mode1=null
+=== SETTINGS SYSTEM ===
+screen_brightness=27
+screen_brightness_mode=1
+screen_off_timeout=30000
+=== SETTINGS SECURE ===
+location_mode=3
+adaptive_sleep=null
+=== APPOPS & STANDBY BUCKETS ===
+--- com.whatsapp ---
+bucket=5
+No operations.
+Default mode: allow
+No operations.
+Default mode: allow
+--- com.dumbermini.apps ---
+bucket=5
+No operations.
+Default mode: allow
+No operations.
+Default mode: allow
+--- com.aurora.store ---
+bucket=5
+No operations.
+Default mode: allow
+No operations.
+Default mode: allow
+--- org.lineageos.aperture ---
+bucket=5
+No operations.
+Default mode: allow
+No operations.
+Default mode: allow
+--- com.tranzmate ---
+bucket=5
+No operations.
+Default mode: allow
+No operations.
+Default mode: allow
+--- com.facebook.aura ---
+bucket=5
+No operations.
+Default mode: allow
+No operations.
+Default mode: allow
+--- com.google.android.gms ---
+bucket=5
+No operations.
+Default mode: allow
+No operations.
+Default mode: allow
+=== DISK SPACE ===
+Filesystem       Size Used Avail Use% Mounted on
+/dev/block/dm-36  48G 5.6G   42G  12% /storage/emulated/0/Android/obb
+=== WHATSAPP DEXOPT ===
+/data/app/~~UGioPp1trvWhmniBhRWetg==/com.whatsapp-e2jbgxKrb_JhV9Zer4KCIg==/oat/arm64:
+total 124820
+drwxr-x--x 2 system system        4096 2026-12-20 01:55 .
+drwxr-x--x 3 system system        4096 2026-12-20 01:55 ..
+-rw-r--r-- 1 system all_a228   1115168 2026-12-20 01:55 base.odex
+-rw-r--r-- 1 system all_a228 126689228 2026-12-20 01:55 base.vdex
+
+/data/misc/profiles/cur/0/com.whatsapp:
+total 128
+drwx------   2 u0_a228 u0_a228  4096 2026-12-20 17:44 .
+drwxrwx--x 287 system  system  20480 2026-12-20 02:55 ..
+-rw-------   1 u0_a228 u0_a228 99968 2026-12-20 17:44 primary.prof
+
+/data/misc/profiles/ref/com.whatsapp:
+total 24
+drwxrwx---   2 system all_a228  4096 2026-12-19 19:43 .
+drwxrwx--x 287 system system   20480 2026-12-20 02:55 ..
+=== MICROG GCM DB ===
+total 1580
+drwxrwx--x  2 u0_a156 u0_a156   4096 2026-12-20 17:43 .
+drwx------ 11 u0_a156 u0_a156   4096 2026-12-19 17:56 ..
+-rw-rw----  1 u0_a156 u0_a156 524288 2026-12-20 17:43 dg.db
+-rw-rw----  1 u0_a156 u0_a156  32768 2026-12-20 17:43 dg.db-shm
+-rw-rw----  1 u0_a156 u0_a156      0 2026-12-20 17:43 dg.db-wal
+-rw-rw----  1 u0_a156 u0_a156 126976 2026-12-20 17:43 exposure.db
+-rw-rw----  1 u0_a156 u0_a156  28672 2026-12-19 19:02 fido.db
+-rw-rw----  1 u0_a156 u0_a156      0 2026-12-19 19:02 fido.db-journal
+-rw-rw----  1 u0_a156 u0_a156  28672 2026-12-19 23:37 gcmstatus
+-rw-rw----  1 u0_a156 u0_a156  32768 2026-12-20 17:48 gcmstatus-shm
+-rw-rw----  1 u0_a156 u0_a156 333752 2026-12-20 17:48 gcmstatus-wal
+-rw-rw----  1 u0_a156 u0_a156  28672 2026-12-20 17:46 geoapps.db
+-rw-rw----  1 u0_a156 u0_a156      0 2026-12-20 17:46 geoapps.db-journal
+-rw-rw----  1 u0_a156 u0_a156  94208 2026-12-20 17:46 geocache.db
+-rw-rw----  1 u0_a156 u0_a156      0 2026-12-20 17:46 geocache.db-journal
+-rw-rw----  1 u0_a156 u0_a156 184320 2026-12-20 17:43 gservices.db
+-rw-rw----  1 u0_a156 u0_a156      0 2026-12-20 17:43 gservices.db-journal
+-rw-rw----  1 u0_a156 u0_a156  86016 2026-12-20 17:43 node.db
+-rw-rw----  1 u0_a156 u0_a156      0 2026-12-20 17:43 node.db-journal
+-rw-rw----  1 u0_a156 u0_a156  65536 2026-12-20 17:43 odlh-storage.db
+-rw-rw----  1 u0_a156 u0_a156      0 2026-12-20 17:43 odlh-storage.db-journal
+-rw-rw----  1 u0_a156 u0_a156  32768 2026-12-20 01:12 pluscontacts.db
+-rw-rw----  1 u0_a156 u0_a156      0 2026-12-20 01:12 pluscontacts.db-journal

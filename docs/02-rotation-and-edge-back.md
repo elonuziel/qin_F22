@@ -1,0 +1,271 @@
+# Tilt-to-Rotate Suggestion & Edge-Back Gestures Investigation (Qin F22 Pro / DumberOS)
+
+Date: 2026-12-22  
+Device: Qin F22 Pro (`tdgsi_arm64_ab`, `arm64-v8a`, `640×960` @ `320 dpi` = `320×480 dp`, fontScale `1.28`, MT6769)  
+ROM: `DumberOS` (`lineage_vanilla31`, Android 14 / SDK 34, `21.0-20261215-UNOFFICIAL-vanilla31`, `AP2A.240905.003`, `userdebug`)  
+Root: Magisk `31.1`
+
+---
+
+## Goals
+
+1. Show the small animated bottom-left **rotate suggestion button** when tilting the phone with auto-rotate off — **without** bringing back the full software navigation bar.
+2. Keep gesture navigation (`navigation_mode=2`) working — specifically fix **left/right edge swipe-to-go-back**, which currently does nothing (only swipe-up from the bottom works).
+
+---
+
+## Baseline Device State (Before Any Changes)
+
+| Setting / Resource | Value | Notes |
+| --- | --- | --- |
+| `ro.build.version.release` / `sdk` | `14` / `34` | Android 14 / LineageOS 21 base |
+| `qemu.hw.mainkeys` / `persist.sys.phh.mainkeys` | `0` / `0` | Software navbar requested via `/system/build.prop` + `/system/etc/init/vndk.rc` |
+| `android:bool/config_showNavigationBar` | `false` | Overridden by `/vendor/overlay/FrameworkResOverlay/FrameworkResOverlay.apk` (`com.mediatek.frameworkresoverlay`, priority `35`, immutable) |
+| `me.phh.treble.overlay.navbar` | `STATE_DISABLED` | Mutable RRO (`/system/product/overlay/treble-overlay-NavBar.apk`, priority `2147483647`) |
+| `org.lineageos.overlay.customization.navbar.nohint` | `STATE_DISABLED` | Mutable RRO (`/system/product/overlay/LineageNavigationBarNoHint/LineageNavigationBarNoHint.apk`) |
+| `com.android.internal.systemui.navbar.gestural` | `STATE_ENABLED` | `navigation_mode=2` (`config_navBarInteractionMode=2`) |
+| `content://lineagesettings/system` `force_show_navbar` | `0` | LineageOS setting |
+| `content://lineagesettings/system` `navigation_bar_hint` | `1` | Gesture pill hint enabled |
+| `settings get secure show_rotation_suggestions` | `null` | Unset (AOSP default `1`) |
+| `settings get system hide_rotation_lock_toggle_for_accessibility` | `1` | Suppresses rotation lock UI in AOSP |
+| `settings get system accelerometer_rotation` | `0` | Auto-rotate off (required for suggestion button) |
+| `settings get system user_rotation` | `0` | Portrait |
+| `settings get secure back_gesture_inset_scale_left` / `right` | `1.0` / `1.0` | Default edge-back width scale |
+| `settings get secure enabled_accessibility_services` | Bitwarden + `com.dumbermini.keynavigator/.BankIdKeyService` | Must be preserved |
+| Sensors (`DEVICE_ORIENTATION`, type 27) | Present & working | `OrientationSensorJudge` tracked `mProposedRotation=ROTATION_270` vs `mCurrentRotation=ROTATION_0` |
+| Touch input (`/dev/input/event2`) | `mtk-tpd`, `640×960`, `crw-rw---- root input` | Direct multitouch device |
+
+---
+
+## Root Cause Analysis
+
+### 1. Why the tilt-to-rotate suggestion button never appears
+
+Initially, enabling the navbar appeared blocked by configuration overlays (`config_showNavigationBar=false`, `force_show_navbar=0`, `hide_rotation_lock_toggle_for_accessibility=1`).
+
+**Test performed (Option 1 — reverted after testing):**
+1. `settings put secure show_rotation_suggestions 1`
+2. `settings put system hide_rotation_lock_toggle_for_accessibility 0`
+3. `content insert --uri content://lineagesettings/system --bind name:s:force_show_navbar --bind value:i:1`
+   *(Note: `content update` throws `IllegalArgumentException: Invalid setting: null` on `lineagesettings`; `content insert` updates it cleanly.)*
+4. `cmd overlay enable me.phh.treble.overlay.navbar` → confirmed `cmd overlay lookup --verbose android android:bool/config_showNavigationBar` resolved to `true`.
+5. Restarted SystemUI (`killall com.android.systemui`) — still no navbar (`mDecorInsetsInfo` bottom inset stayed `0`).
+6. Performed full `adb reboot`, unlocked device — **still no navbar, no gesture pill, and no rotation button**. Confirmed visually via screenshot.
+
+**Framework (`services.jar`) bytecode check (`classes3.dex`):**
+- `DisplayPolicy.<init>` (`0f6008`–`0f605c`) reads `config_showNavigationBar` (`0x01110212`) and then checks `qemu.hw.mainkeys`: `"0"` sets `mHasNavigationBar = true`.
+- `DisplayPolicy.updateSettings()` (`0f8180`–`0f81b0`) reads `LineageSettings.System.getIntForUser(..., "force_show_navbar", 0, -2)` into `mForceNavbar`.
+- `DisplayPolicy` therefore **did** allow the navbar (`InsetsPolicy` printed `nav: WINDOW_STATE_SHOWING`, while `mForceShowNavigationBarEnabled=false` comes from AOSP's separate `ForceShowNavBarSettingsObserver`).
+
+**SystemUI (`/system/system_ext/priv-app/SystemUI/SystemUI.apk`) bytecode check (`classes.dex`):**
+- `NavigationBarControllerImpl.createNavigationBar(Display, Bundle, RegisterStatusBarResult)` at offset **`0x58643c`** (`insns_size = 12` 16-bit units) is compiled down to a **no-op stub**:
+  ```text
+  0000: if-nez v1, +003
+  0002: return-void
+  0003: invoke-virtual {v1}, Display.getDisplayId:()I
+  0006: iget-object v0, v0, field@8ea0
+  0008: invoke-virtual {v0}, Object.getClass:()Ljava/lang/Class;
+  000b: return-void
+  ```
+- Even though `FloatingRotationButton` and `mRotationButtonController` still exist inside `NavigationBar` in `SystemUI.apk`, `NavigationBar` is never instantiated (`NavigationBarControllerImpl` dump shows no `NavigationBar (displayId=0)` entry at all).
+- Consequently, neither Option 1 (full gesture navbar) nor Option 2 (`org.lineageos.overlay.customization.navbar.nohint`) can show the built-in button via `adb shell su` or RRO overlays.
+
+**Test changes reverted cleanly:**
+- `cmd overlay disable me.phh.treble.overlay.navbar` → `config_showNavigationBar=false`
+- `force_show_navbar` → `0`
+- `show_rotation_suggestions` → deleted (`null`)
+- `hide_rotation_lock_toggle_for_accessibility` → `1`
+- `navigation_mode` → left at `2`
+
+---
+
+### 2. Why swipe-up from the bottom works, but left/right edge-back does nothing
+
+`dumpsys input` and `dumpsys activity service com.android.systemui` showed the exact split:
+
+- **Why swipe-up works:**
+  - `OverviewProxyService` is connected and bound to `com.android.launcher3/com.android.quickstep.TouchInteractionService` (`uid=10182`, `TrebuchetQuickStep`).
+  - `com.android.launcher3` holds `android.permission.MONITOR_INPUT` (`prot=signature|recents`) and registers its own spy gesture monitor:
+    ```text
+    Gesture Monitors (implemented as spy windows):
+      0: name='[Gesture Monitor] swipe-up', ownerPid=2148, ownerUid=10182
+    ```
+- **Why left/right edge-back fails:**
+  - There is **no** `[Gesture Monitor] edge-swipe` spy window anywhere in `dumpsys input`.
+  - SystemUI's `EdgeBackGestureHandler` is supposed to be attached by `NavigationBar` or `TaskbarDelegate`. Because `NavigationBarControllerImpl.createNavigationBar(...)` is stubbed out and `TaskbarDelegate` is uninitialized (`mNavigationMode=-1`):
+    ```text
+    EdgeBackGestureHandler:
+      mIsEnabled=false
+      mIsAttached=false
+      mIsGestureHandlingEnabled=false
+      mAllowGesture=false
+      mEdgeBackPlugin=null
+      mEdgeWidthLeft=60
+      mEdgeWidthRight=60
+    ```
+  - Both the missing tilt-to-rotate suggestion button and the broken left/right edge-back gesture share the exact same root cause in DumberOS's `SystemUI.apk`.
+
+---
+
+## Solution Implemented
+
+Built and installed a self-contained **43.2 KB** Magisk module (`qin_f22_gestures_rotate_edgeback_v1.0.zip`) containing a single **40.6 KB** pure-Java Android 14 APK (`com.qin.gestures`) plus a lightweight root `app_process` spy-monitor helper (`qin_edge_daemon`):
+
+```text
+magisk_modules/qin_gestures/
+├── module.prop
+├── customize.sh
+├── service.sh
+├── uninstall.sh
+├── META-INF/com/google/android/{update-binary,updater-script}
+└── system/app/QinGestures/QinGestures.apk   # built by CI / build-local.ps1
+```
+
+Source code & reproducible build scripts:
+- `apps/qin_gestures/` (`AndroidManifest.xml`, `res/`, `src/`, `stubs/`, `build.ps1`, `build_java8.ps1`)
+- Originally built locally with Java 8 + standalone `aapt2.jar` (`8.1.4`), `r8.jar` (`3.3.75` D8), `apksig.jar` (`8.1.4` v1/v2/v3 signing), `android.jar` (API 34), and Python 4-byte zipalign. Now also built automatically via GitHub Actions (`.github/workflows/build-qin-gestures.yml`).
+
+### Components
+
+1. **Bottom-left animated tilt-to-rotate button (`RotationButtonController` + `FloatingRotationView`)**
+   - `TYPE_ACCESSIBILITY_OVERLAY` (`44 dp` circle inside `54 dp` shadow box), dark/light theme aware, custom-drawn Material phone outline + animated curved rotation arrow.
+   - `OrientationEventListener` (`SENSOR_DELAY_NORMAL`) with ±30° cardinal snap, hysteresis dead zone, and `260 ms` debounce.
+   - Runs **only** when `accelerometer_rotation == 0`, screen is on, and device is unlocked (0% sensor drain while screen is off or auto-rotate is enabled).
+   - Tapping writes `Settings.System.USER_ROTATION` immediately via `WRITE_SETTINGS` (no `su` fork latency) with haptic feedback; auto-hides after configurable timeout (default `5 s`).
+   - Also works with `allow 180° upside-down` toggle and one-tap **Preview rotate button**.
+
+2. **Zero-interference left/right edge-back gestures (`EdgeSwipeDaemon` + `EdgeBackOverlay`)**
+   - `service.sh` launches `com.qin.gestures.daemon.EdgeSwipeDaemon` via `app_process --nice-name=qin_edge_daemon` as `root` with a respawn loop.
+   - Calls `InputManagerGlobal.getInstance().monitorGestureInput("edge-swipe", 0)` to register a **genuine AOSP `[Gesture Monitor] edge-swipe` spy window** alongside Launcher3's `[Gesture Monitor] swipe-up`.
+   - Does **not** call `pilferPointers()` until horizontal inward drag exceeds slop (`8 dp`) with `dx > dy * 1.25`, so edge taps and vertical scrolling inside the edge zone pass straight through to apps untouched.
+   - Respects `navigation_mode == 2`, `back_gesture_inset_scale_left`/`right`, screen interactive/unlocked state, and excludes the top `28 dp` and bottom `32 dp` (leaving Launcher3 swipe-up untouched).
+   - Communicates over IPv4 loopback TCP `127.0.0.1:47621` (avoids SELinux `unix_stream_socket` denials under `Enforcing`; note `InetAddress.getLoopbackAddress()` resolved to `::1` on Android Java, so `InetAddress.getByName("127.0.0.1")` is used explicitly).
+   - Draws a smooth Material curved edge-back pill + chevron arrow via a `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE` `TYPE_ACCESSIBILITY_OVERLAY`, triggers a `CLOCK_TICK` haptic at threshold (`36 dp`), and executes `AccessibilityService.performGlobalAction(GLOBAL_ACTION_BACK)` instantaneously on release.
+   - Includes optional touchable fallback strips (`edge_fallback_strips`, off by default) if the daemon is ever stopped.
+
+3. **Settings UI (`MainActivity`)**
+   - Compact `NoActionBar` layout sized for `320×480 dp` @ `1.28×` font scale showing live status (`Service`, `Modify settings`, `Edge monitor`), toggles, timeout/width sliders, and **Preview rotate button**.
+
+### Permission Notes
+- `android.permission.MONITOR_INPUT` (`prot=signature|recents`) — not grantable to regular third-party APKs; available to `root`/`system` (`qin_edge_daemon`) and `com.android.launcher3`.
+- `android.permission.INJECT_EVENTS` (`prot=signature`) — held by `com.android.shell` (`uid=2000`) and `root`/`system`.
+- `WRITE_SETTINGS` — granted automatically by `service.sh` (`appops set com.qin.gestures WRITE_SETTINGS allow`).
+- Existing `enabled_accessibility_services` entries (Bitwarden + `BankIdKeyService`) are preserved when `service.sh` appends `com.qin.gestures/com.qin.gestures.QinGesturesService`.
+- Uninstalling the module runs `uninstall.sh`, stopping `qin_edge_daemon` and removing only `com.qin.gestures/` from `enabled_accessibility_services`.
+
+---
+
+## Cold-Boot Verification Results
+
+After installing `qin_f22_gestures_rotate_edgeback_v1.0.zip` via `magisk --install-module`, removing the temporary `/data/app` copy, and rebooting:
+
+- `pm path com.qin.gestures` → `/system/app/QinGestures/QinGestures.apk`
+- `appops get com.qin.gestures WRITE_SETTINGS` → `allow`
+- `enabled_accessibility_services` → Bitwarden + `BankIdKeyService` + `com.qin.gestures/com.qin.gestures.QinGesturesService`
+- `qin_edge_daemon` running automatically as `root`
+- `dumpsys input` Gesture Monitors:
+  - `0: name='[Gesture Monitor] edge-swipe'`
+  - `1: name='[Gesture Monitor] swipe-up'`
+- `MainActivity` status: `Service: Active`, `Modify settings: Granted`, `Edge monitor: Active (monitor)`
+- Live functional checks (all passed, zero logcat errors):
+  - **Right-edge inward swipe** (`636,480 → 460,480`) in `DisplaySettingsActivity` → navigated back
+  - **Left-edge inward swipe** (`4,480 → 185,480`) in `DisplaySettingsActivity` → navigated back
+  - **Vertical scroll inside right edge** (`625,650 → 625,280`) in `DisplaySettingsActivity` → stayed on `DisplaySettingsActivity` (passed straight through)
+  - **Rotate button preview + tap** (`82,874`) → `user_rotation` changed `0 → 1` (then restored to `0`)
+
+---
+
+## Environment Notes
+
+- Multi-MB `adb pull` transfers on this USB cable/port can drop (`services.jar`, `sc1.dex.gz` dropped at 0–1%); smaller pulls (screenshots, ~60–300 KB) succeed reliably at ~15–24 MB/s.
+- All bytecode inspections above were executed directly on-device via `unzip -p`, `/apex/com.android.art/bin/dexdump`, `strings`, and `od`.
+
+---
+
+## v1.1 Update: Corner Diagonal Swipe & Keypad Long-Press → Assistant
+
+### Additional findings on Assistant triggers
+- `settings get secure assistant` = `net.nhiroki.bluelineconsole/.applicationMain.MainActivity` (Blue Line Console).
+- Also installed `ACTION_ASSIST` handlers: `com.google.android.googlequicksearchbox/.GoogleAppImplicitActionAssistGatewayInternal` (Google Assistant) and `com.facebook.aura/.main.AuraMainActivity` (Aura).
+- SystemUI reported `mAssistantAvailable=true` and `mAssistantTouchGestureEnabled=true`, **but** Launcher3 (`TrebuchetQuickStep`) reported `assistantAvailable=false` because the same stubbed `NavigationBarControllerImpl.createNavigationBar(...)` prevents normal `NavBarHelper` → Launcher3 assistant wiring — so native corner swipes did nothing (and switching assistant apps would not fix it).
+- Physical keypad (`mtk-kpd`, `/dev/input/event1`) only reports `KEY_MENU` (139), `KEY_BACK` (158), `KEY_PHONE` (169), `KEY_POWER` (116), `KEY_SELECT`, `KEY_RESTART`, D-pad, volume, and dial keys — no hardware `KEY_HOME` key, and `config_longPressOnHomeBehavior=0`.
+
+### What v1.1 added (`qin_f22_gestures_rotate_edgeback_v1.1.zip`, `51.2 KB` / APK `48.6 KB`)
+1. **Bottom-corner diagonal swipe → Assistant** (in `EdgeSwipeDaemon` + `CornerAssistOverlay`):
+   - Watches bottom-left and bottom-right corner zones (default `42 dp`) for `24°–66°` diagonal inward+upward swipes.
+   - Steals the gesture cleanly via `pilferPointers()` before Launcher3 turns it into Recents, shows a subtle glowing curved corner arc, and launches the configured corner assistant on release.
+   - Straight-up center swipes pass straight through to Launcher3 untouched.
+2. **Physical keypad long-press → Assistant** (in `QinGesturesService.onKeyEvent` with `flagRequestFilterKeyEvents` + `EdgeSwipeDaemon` `injectInputEvent` replay):
+   - Intercepts the selected physical key (defaults to `KEYCODE_CALL`, with a **Detect next physical key press…** option in the app so any button can be learned directly).
+   - Never intercepts `KEYCODE_POWER` or volume keys, and stays inactive when screen is off or locked.
+   - Short press replays cleanly via `InputManagerGlobal.injectInputEvent(...)` (or `GLOBAL_ACTION_BACK` for `KEYCODE_BACK`).
+   - Long press (`300–900 ms`, default `450 ms`) fires haptic pulse and launches the configured key assistant while swallowing the release so the normal short-press action doesn't trigger.
+3. **Independent assistant pickers** (`AssistantHelper` + `MainActivity`):
+   - Separate radio pickers for **Corner Swipe → Assistant** and **Keypad Long-Press → Assistant**, dynamically querying `ACTION_ASSIST` and `ACTION_VOICE_COMMAND` handlers (plus `System default assistant` and `None`).
+   - Includes **Test launch** buttons and sliders for corner grab size and hold duration.
+
+### v1.1 Cold-Boot Verification
+- `codePath=/system/app/QinGestures`, `versionCode=2`, `versionName=1.1`
+- `WRITE_SETTINGS: allow`, Bitwarden + `BankIdKeyService` + `QinGesturesService` preserved
+- `qin_edge_daemon` running, TCP `127.0.0.1:47621` `ESTABLISHED`, both `[Gesture Monitor] edge-swipe` and `[Gesture Monitor] swipe-up` active
+- **Bottom-right corner diagonal swipe** (`630,950 → 420,710`) → launched `net.nhiroki.bluelineconsole/.applicationMain.MainActivity`
+- **Bottom-left corner diagonal swipe** (`10,950 → 220,710`) → launched `net.nhiroki.bluelineconsole/.applicationMain.MainActivity`
+- **Center straight swipe-up** (`320,950 → 320,550`) → went Home (`QuickstepLauncher`), not hijacked
+- **Right edge-back** (`636,480 → 450,480`) → navigated back cleanly
+- Zero logcat errors.
+
+---
+
+## v1.2 Update: Gemini Floating Overlay, Circle to Search & "Ok Google" Findings
+
+- **Added `Gemini overlay (KEYCODE_ASSIST)` (`__gemini_overlay__`)** to both assistant pickers in `Qin Gestures v1.2` (`qin_f22_gestures_rotate_edgeback_v1.2.zip`, `51.2 KB`), sending `KEY 219` via `qin_edge_daemon` to open `Ask Gemini` (`FloatyActivity`) directly over any app.
+- **System default assistant switched to Google** (`cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox`, `voice_interaction_service = .../GsaVoiceInteractionService`).
+  - Verified live: `KEYCODE_ASSIST` (219) opens `Ask Gemini` (`FloatyActivity`) over Settings.
+  - Launcher3 still reports `assistantAvailable=false` even with Google active (same `createNavigationBar` stub).
+- **Circle to Search (`Omnient`)**:
+  - Google App `17.84.16.sa.arm64` includes `ContextualSearchServiceEntrypoint`, `omnient`, and `split_lens_ondevice_engine_play_ml_module.apk`.
+  - Direct `LAUNCH_CONTEXTUAL_SEARCH` intent was ignored; `IVoiceInteractionManagerService.showSessionFromSession(null, {invocation_time_ms, omni.entry_point=1, micts_trigger=true}, 7, null)` returned `true` and bound `PhenotypeService`, but Google declined to launch the CTS UI (no Android `contextual_search` system service + `ro.product.model=DumberOS` / GMS eligibility gating).
+- **"Ok Google" / Hotword**:
+  - No `android.hardware.soundtrigger` HAL registered in `lshal`.
+  - `dumpsys voiceinteraction`: `No Hotword detection connection`, `Enrolled KeyphraseSoundModels:` empty.
+  - Google App is in `/data/app` (non-privileged), so `MANAGE_HOTWORD_DETECTION`, `MANAGE_SOUND_TRIGGER`, and `CAPTURE_AUDIO_HOTWORD` are all `granted=false` (`RECORD_AUDIO` is `granted=true`).
+  - Recommendation: skip always-on hotword on the Qin F22 Pro (no low-power DSP offload; hurts standby battery) and trigger Gemini via corner swipe or keypad long-press instead.
+
+---
+
+## v1.3 Update: Corner Swipe Tuning (Beats Launcher3 `swipe-up`)
+
+- Installed `qin_f22_gestures_rotate_edgeback_v1.3.zip` (`51.2 KB`, `versionCode=4`, `versionName=1.3`).
+- Tuned corner diagonal swipe detection in `EdgeSwipeDaemon` / `Prefs` / `QinGesturesService`:
+  - Default `corner_size_dp`: `42 → 54 dp` (slider range `32–76 dp`).
+  - Pull threshold `cornerThresholdPx`: `58 → 38 dp`.
+  - Diagonal angle widened to `~14°–76°` (`0.25` slope ratio).
+  - Earlier `pilferPointers()` (`dx > 0.45 * slop && dy > 0.45 * slop && dist > 0.85 * slop`) so `[Gesture Monitor] edge-swipe` wins cleanly even when Launcher3's `[Gesture Monitor] swipe-up` holds slot `0`.
+- Switched `corner_assistant` in `qin_gestures_prefs.xml` to `__gemini_overlay__` (matching `key_assistant`, keeping `rotate_allow_180=true`).
+- Verified live after cold reboot:
+  - Short bottom-right diagonal swipe (`620,940 → 510,810`) → `edge-swipe` stole from `swipe-up` and opened `FloatyActivity` (`Ask Gemini`)
+  - Steep bottom-left diagonal swipe (`25,945 → 95,770`) → opened `FloatyActivity` (`Ask Gemini`)
+  - Center straight swipe-up (`320,950 → 320,550`) → went Home (`QuickstepLauncher`), not hijacked
+  - Right edge-back (`635,480 → 455,480`) → navigated back cleanly.
+
+---
+
+## v1.4 Update: Multi-Button Key Bindings & Number-Key Speed Dial
+
+- Installed `qin_f22_gestures_rotate_edgeback_v1.4.zip` (`59.2 KB`, APK `56.6 KB`, `versionCode=5`, `versionName=1.4`).
+- **Keypad Long-Press Bindings** (`key_bindings_json`):
+  - Unlimited list of physical key → action bindings (with automatic migration from v1.3: `Call / Phone → Gemini overlay`).
+  - Target types: any assistant (`Gemini overlay`, default, Blue Line Console, Google Assistant, Aura), **any launchable app**, **call a contact** (via standard Android `ACTION_PICK` phone URI — no `READ_CONTACTS` permission needed), or **call a phone number**.
+  - Key picker includes presets (`Call`, `Menu`, `Back`, `OK/Center`, `*`, `#`) plus **Detect next physical key press…** (`Power` and `Volume` are never intercepted).
+  - Shared `Hold duration` slider (`300–900 ms`, default `450 ms`); short presses replay cleanly.
+- **Speed Dial (Long-Press `0–9`)** (`speed_dial_json`):
+  - LineageOS Phone (`com.android.dialer`) has no built-in speed-dial UI, so this lives cleanly in `Qin Gestures`.
+  - Uses `typeWindowStateChanged` (with `canRetrieveWindowContent="false"`) to track the foreground package safely.
+  - Scope toggle: **Home screen only** (default — zero conflict while typing digits in apps/T9) or **Everywhere (except Dialer)**.
+  - Action toggle: **Direct call** (`ACTION_CALL`, `CALL_PHONE` auto-granted by `service.sh`) or **Open dialer** (`ACTION_DIAL`, automatic fallback if permission missing).
+  - Pick contacts via Android's system contact picker (zero `READ_CONTACTS` permission) or type a number + optional label.
+- **Cold-boot verification:**
+  - `versionCode=5`, `versionName=1.4`, `CALL_PHONE: granted=true`, `WRITE_SETTINGS: allow`, Bitwarden + `BankIdKeyService` + `QinGesturesService` preserved
+  - `qin_edge_daemon` running, TCP `127.0.0.1:47621` `ESTABLISHED`, both `[Gesture Monitor] edge-swipe` and `[Gesture Monitor] swipe-up` active
+  - Auto-migrated `Call / Phone → Gemini overlay` into `key_bindings_json`, keeping `corner_assistant=__gemini_overlay__` and `rotate_allow_180=true`
+  - Verified BR corner swipe → `FloatyActivity` (`Ask Gemini`), center swipe-up → Home, right edge-back → Back, zero errors in `logcat`.
