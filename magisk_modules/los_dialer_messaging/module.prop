@@ -1,0 +1,6 @@
+id=los_dialer_messaging
+name=Qin F22 All-in-One: LOS 21 Dialer, Messaging, Call Rec & Speaker Fix
+version=v1.1
+versionCode=101
+author=community
+description=For Qin F22 Pro (DumberOS 21 / Android 14 arm64): replaces DumberOS Dialer & Messaging with official LineageOS 21 APKs, removes Google Phone/Messages & BCR, enables 2-row in-call buttons + native call recording (fixes audioserver crash & silent-call bug via pre-S HW Rx patch), and restores full 0 dB in-call speakerphone gain.
