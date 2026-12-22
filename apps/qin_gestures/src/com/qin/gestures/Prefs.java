@@ -1,0 +1,313 @@
+package com.qin.gestures;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.view.KeyEvent;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class Prefs {
+    public static final String NAME = "qin_gestures_prefs";
+    public static final String ACTION_PREVIEW_ROTATE = "com.qin.gestures.ACTION_PREVIEW_ROTATE";
+    public static final String ACTION_CONFIG_CHANGED = "com.qin.gestures.ACTION_CONFIG_CHANGED";
+    public static final String ACTION_LAUNCH_CORNER_ASSIST = "com.qin.gestures.ACTION_LAUNCH_CORNER_ASSIST";
+    public static final String ACTION_LAUNCH_KEY_ASSIST = "com.qin.gestures.ACTION_LAUNCH_KEY_ASSIST";
+    public static final String ACTION_DETECT_KEY = "com.qin.gestures.ACTION_DETECT_KEY";
+    public static final String ACTION_KEY_DETECTED = "com.qin.gestures.ACTION_KEY_DETECTED";
+    public static final String EXTRA_KEY_CODE = "key_code";
+    public static final int DAEMON_PORT = 47621;
+
+    public static final String ASSIST_DEFAULT = "__default__";
+    public static final String ASSIST_GEMINI_OVERLAY = "__gemini_overlay__";
+    public static final String ASSIST_NONE = "__none__";
+    public static final String PREFIX_APP = "app:";
+    public static final String PREFIX_CALL = "call:";
+
+    public static final String KEY_ROTATE_ENABLED = "rotate_enabled";
+    public static final String KEY_ROTATE_TIMEOUT_MS = "rotate_timeout_ms";
+    public static final String KEY_ROTATE_ALLOW_180 = "rotate_allow_180";
+
+    public static final String KEY_EDGE_BACK_ENABLED = "edge_back_enabled";
+    public static final String KEY_EDGE_WIDTH_DP = "edge_width_dp";
+    public static final String KEY_EDGE_FALLBACK_STRIPS = "edge_fallback_strips";
+    public static final String KEY_EDGE_HAPTICS = "edge_haptics";
+
+    public static final String KEY_CORNER_ASSIST_ENABLED = "corner_assist_enabled";
+    public static final String KEY_CORNER_SIZE_DP = "corner_size_dp";
+    public static final String KEY_CORNER_ASSISTANT = "corner_assistant";
+
+    public static final String KEY_ASSIST_KEY_ENABLED = "assist_key_enabled";
+    public static final String KEY_ASSIST_KEY_CODE = "assist_key_code";
+    public static final String KEY_ASSIST_KEY_HOLD_MS = "assist_key_hold_ms";
+    public static final String KEY_KEY_ASSISTANT = "key_assistant";
+
+    public static final String KEY_BINDINGS_JSON = "key_bindings_json";
+    public static final String KEY_SPEED_DIAL_ENABLED = "speed_dial_enabled";
+    public static final String KEY_SPEED_DIAL_HOME_ONLY = "speed_dial_home_only";
+    public static final String KEY_SPEED_DIAL_DIRECT_CALL = "speed_dial_direct_call";
+    public static final String KEY_SPEED_DIAL_JSON = "speed_dial_json";
+
+    public static volatile boolean serviceRunning = false;
+    public static volatile boolean daemonConnected = false;
+    public static volatile String daemonMode = "disconnected";
+    public static volatile long daemonLastHeartbeatMs = 0L;
+    public static volatile boolean detectingKey = false;
+
+    public static final class KeyBinding {
+        public final int keyCode;
+        public final String target;
+        public final String label;
+
+        public KeyBinding(int keyCode, String target, String label) {
+            this.keyCode = keyCode;
+            this.target = target;
+            this.label = label;
+        }
+    }
+
+    public static final class SpeedDialEntry {
+        public final int digit; // 0..9
+        public final String number;
+        public final String name;
+
+        public SpeedDialEntry(int digit, String number, String name) {
+            this.digit = digit;
+            this.number = number;
+            this.name = name;
+        }
+    }
+
+    private Prefs() {}
+
+    public static SharedPreferences get(Context context) {
+        Context storage = context.createDeviceProtectedStorageContext();
+        return (storage != null ? storage : context).getSharedPreferences(NAME, Context.MODE_PRIVATE);
+    }
+
+    public static boolean isRotateEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_ROTATE_ENABLED, true);
+    }
+
+    public static int getRotateTimeoutMs(Context ctx) {
+        int v = get(ctx).getInt(KEY_ROTATE_TIMEOUT_MS, 5000);
+        return Math.max(2000, Math.min(10000, v));
+    }
+
+    public static boolean isRotateAllow180(Context ctx) {
+        return get(ctx).getBoolean(KEY_ROTATE_ALLOW_180, false);
+    }
+
+    public static boolean isEdgeBackEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_EDGE_BACK_ENABLED, true);
+    }
+
+    public static int getEdgeWidthDp(Context ctx) {
+        int v = get(ctx).getInt(KEY_EDGE_WIDTH_DP, 24);
+        return Math.max(14, Math.min(40, v));
+    }
+
+    public static boolean isEdgeFallbackStrips(Context ctx) {
+        return get(ctx).getBoolean(KEY_EDGE_FALLBACK_STRIPS, false);
+    }
+
+    public static boolean isEdgeHaptics(Context ctx) {
+        return get(ctx).getBoolean(KEY_EDGE_HAPTICS, true);
+    }
+
+    public static boolean isCornerAssistEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_CORNER_ASSIST_ENABLED, true);
+    }
+
+    public static int getCornerSizeDp(Context ctx) {
+        int v = get(ctx).getInt(KEY_CORNER_SIZE_DP, 54);
+        return Math.max(32, Math.min(76, v));
+    }
+
+    public static String getCornerAssistant(Context ctx) {
+        return get(ctx).getString(KEY_CORNER_ASSISTANT, ASSIST_GEMINI_OVERLAY);
+    }
+
+    public static boolean isAssistKeyEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_ASSIST_KEY_ENABLED, true);
+    }
+
+    public static int getAssistKeyCode(Context ctx) {
+        return get(ctx).getInt(KEY_ASSIST_KEY_CODE, KeyEvent.KEYCODE_CALL);
+    }
+
+    public static int getAssistKeyHoldMs(Context ctx) {
+        int v = get(ctx).getInt(KEY_ASSIST_KEY_HOLD_MS, 450);
+        return Math.max(300, Math.min(900, v));
+    }
+
+    public static String getKeyAssistant(Context ctx) {
+        return get(ctx).getString(KEY_KEY_ASSISTANT, ASSIST_GEMINI_OVERLAY);
+    }
+
+    public static List<KeyBinding> getKeyBindings(Context ctx) {
+        SharedPreferences sp = get(ctx);
+        if (!sp.contains(KEY_BINDINGS_JSON)) {
+            // One-time migration from v1.3 single-key binding
+            List<KeyBinding> seeded = new ArrayList<>();
+            int oldKey = sp.getInt(KEY_ASSIST_KEY_CODE, KeyEvent.KEYCODE_CALL);
+            String oldTarget = sp.getString(KEY_KEY_ASSISTANT, ASSIST_GEMINI_OVERLAY);
+            if (!ASSIST_NONE.equals(oldTarget)) {
+                seeded.add(new KeyBinding(oldKey, oldTarget, AssistantHelper.getDisplayLabel(ctx, oldTarget)));
+            }
+            saveKeyBindings(ctx, seeded);
+            return seeded;
+        }
+        List<KeyBinding> list = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(sp.getString(KEY_BINDINGS_JSON, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                int kc = o.optInt("key", 0);
+                String target = o.optString("target", "");
+                String label = o.optString("label", "");
+                if (kc > 0 && !target.isEmpty() && !ASSIST_NONE.equals(target)) {
+                    if (label.isEmpty()) label = AssistantHelper.getDisplayLabel(ctx, target);
+                    list.add(new KeyBinding(kc, target, label));
+                }
+            }
+        } catch (Throwable ignored) {}
+        return list;
+    }
+
+    public static void saveKeyBindings(Context ctx, List<KeyBinding> list) {
+        JSONArray arr = new JSONArray();
+        try {
+            for (KeyBinding b : list) {
+                JSONObject o = new JSONObject();
+                o.put("key", b.keyCode);
+                o.put("target", b.target);
+                o.put("label", b.label);
+                arr.put(o);
+            }
+        } catch (Throwable ignored) {}
+        get(ctx).edit().putString(KEY_BINDINGS_JSON, arr.toString()).apply();
+    }
+
+    public static KeyBinding findBindingForKey(Context ctx, int keyCode) {
+        for (KeyBinding b : getKeyBindings(ctx)) {
+            if (b.keyCode == keyCode) return b;
+        }
+        return null;
+    }
+
+    public static void upsertKeyBinding(Context ctx, KeyBinding binding) {
+        List<KeyBinding> list = getKeyBindings(ctx);
+        boolean replaced = false;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).keyCode == binding.keyCode) {
+                list.set(i, binding);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) list.add(binding);
+        saveKeyBindings(ctx, list);
+    }
+
+    public static void removeKeyBinding(Context ctx, int keyCode) {
+        List<KeyBinding> list = getKeyBindings(ctx);
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).keyCode == keyCode) list.remove(i);
+        }
+        saveKeyBindings(ctx, list);
+    }
+
+    public static boolean isSpeedDialEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_SPEED_DIAL_ENABLED, true);
+    }
+
+    public static boolean isSpeedDialHomeOnly(Context ctx) {
+        return get(ctx).getBoolean(KEY_SPEED_DIAL_HOME_ONLY, true);
+    }
+
+    public static boolean isSpeedDialDirectCall(Context ctx) {
+        return get(ctx).getBoolean(KEY_SPEED_DIAL_DIRECT_CALL, true);
+    }
+
+    public static Map<Integer, SpeedDialEntry> getSpeedDials(Context ctx) {
+        Map<Integer, SpeedDialEntry> map = new LinkedHashMap<>();
+        try {
+            JSONObject obj = new JSONObject(get(ctx).getString(KEY_SPEED_DIAL_JSON, "{}"));
+            for (int d = 0; d <= 9; d++) {
+                JSONObject e = obj.optJSONObject(String.valueOf(d));
+                if (e != null) {
+                    String num = e.optString("number", "").trim();
+                    String name = e.optString("name", "").trim();
+                    if (!num.isEmpty()) {
+                        map.put(d, new SpeedDialEntry(d, num, name.isEmpty() ? num : name));
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return map;
+    }
+
+    public static void setSpeedDial(Context ctx, int digit, String number, String name) {
+        Map<Integer, SpeedDialEntry> map = getSpeedDials(ctx);
+        if (number == null || number.trim().isEmpty()) {
+            map.remove(digit);
+        } else {
+            String n = number.trim();
+            String nm = (name == null || name.trim().isEmpty()) ? n : name.trim();
+            map.put(digit, new SpeedDialEntry(digit, n, nm));
+        }
+        saveSpeedDials(ctx, map);
+    }
+
+    private static void saveSpeedDials(Context ctx, Map<Integer, SpeedDialEntry> map) {
+        JSONObject obj = new JSONObject();
+        try {
+            for (Map.Entry<Integer, SpeedDialEntry> en : map.entrySet()) {
+                JSONObject e = new JSONObject();
+                e.put("number", en.getValue().number);
+                e.put("name", en.getValue().name);
+                obj.put(String.valueOf(en.getKey()), e);
+            }
+        } catch (Throwable ignored) {}
+        get(ctx).edit().putString(KEY_SPEED_DIAL_JSON, obj.toString()).apply();
+    }
+
+    public static int keyCodeToDigit(int keyCode) {
+        if (keyCode >= KeyEvent.KEYCODE_0 && keyCode <= KeyEvent.KEYCODE_9) {
+            return keyCode - KeyEvent.KEYCODE_0;
+        }
+        return -1;
+    }
+
+    public static int digitToKeyCode(int digit) {
+        if (digit >= 0 && digit <= 9) {
+            return KeyEvent.KEYCODE_0 + digit;
+        }
+        return 0;
+    }
+
+    public static String formatKeyName(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_CALL: return "Call / Phone";
+            case KeyEvent.KEYCODE_MENU: return "Menu";
+            case KeyEvent.KEYCODE_BACK: return "Back";
+            case KeyEvent.KEYCODE_DPAD_CENTER: return "OK / Center";
+            case KeyEvent.KEYCODE_DPAD_UP: return "D-Pad Up";
+            case KeyEvent.KEYCODE_DPAD_DOWN: return "D-Pad Down";
+            case KeyEvent.KEYCODE_DPAD_LEFT: return "D-Pad Left";
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return "D-Pad Right";
+            case KeyEvent.KEYCODE_STAR: return "Star (*)";
+            case KeyEvent.KEYCODE_POUND: return "Pound (#)";
+            default:
+                int d = keyCodeToDigit(keyCode);
+                if (d >= 0) return "Key " + d;
+                return KeyEvent.keyCodeToString(keyCode).replace("KEYCODE_", "") + " (" + keyCode + ")";
+        }
+    }
+}

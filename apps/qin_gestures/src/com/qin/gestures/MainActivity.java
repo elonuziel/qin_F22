@@ -1,0 +1,688 @@
+package com.qin.gestures;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.ContactsContract;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.List;
+import java.util.Map;
+
+public final class MainActivity extends Activity {
+    private static final int REQ_PICK_SPEED_DIAL_CONTACT = 101;
+    private static final int REQ_PICK_BINDING_CONTACT = 102;
+
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private TextView mStatusService;
+    private TextView mStatusWrite;
+    private TextView mStatusDaemon;
+    private TextView mTimeoutLabel;
+    private TextView mEdgeWidthLabel;
+    private TextView mCornerSizeLabel;
+    private TextView mHoldTimeLabel;
+    private Button mCornerAssistBtn;
+    private Button mSpeedScopeBtn;
+    private Button mSpeedModeBtn;
+    private LinearLayout mBindingsContainer;
+    private LinearLayout mSpeedDialContainer;
+    private float mD;
+
+    // Pending state for key detect / contact picker flows
+    private boolean mDetectForNewBinding = false;
+    private int mPendingBindingKey = 0;
+    private int mPendingSpeedDialDigit = -1;
+
+    private final Runnable mRefreshRunnable = new Runnable() {
+        @Override
+        public void run() {
+            refreshStatus();
+            mHandler.postDelayed(this, 1200);
+        }
+    };
+
+    private final BroadcastReceiver mKeyDetectedReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            int kc = intent.getIntExtra(Prefs.EXTRA_KEY_CODE, KeyEvent.KEYCODE_CALL);
+            if (mDetectForNewBinding) {
+                mDetectForNewBinding = false;
+                mPendingBindingKey = kc;
+                showBindingTargetPicker(kc);
+            }
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        mD = getResources().getDisplayMetrics().density;
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setFitsSystemWindows(true);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(14), dp(14), dp(14), dp(28));
+        scroll.addView(root);
+
+        TextView title = makeText("Qin Gestures", 19, true);
+        title.setPadding(0, 0, 0, dp(2));
+        root.addView(title);
+
+        TextView sub = makeText("Rotate, edge-back, key bindings & speed dial", 11, false);
+        sub.setAlpha(0.75f);
+        sub.setPadding(0, 0, 0, dp(10));
+        root.addView(sub);
+
+        // Status card
+        LinearLayout statusCard = makeCard();
+        statusCard.addView(makeSectionTitle("Status"));
+        mStatusService = makeText("", 12, false);
+        mStatusWrite = makeText("", 12, false);
+        mStatusDaemon = makeText("", 12, false);
+        statusCard.addView(mStatusService);
+        statusCard.addView(mStatusWrite);
+        statusCard.addView(mStatusDaemon);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setPadding(0, dp(8), 0, 0);
+        Button a11yBtn = makeButton("Accessibility", v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bLp.setMargins(0, 0, dp(4), 0);
+        btnRow.addView(a11yBtn, bLp);
+
+        Button writeBtn = makeButton("Write perm", v -> startActivity(new Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName()))));
+        LinearLayout.LayoutParams bLp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bLp2.setMargins(dp(4), 0, 0, 0);
+        btnRow.addView(writeBtn, bLp2);
+        statusCard.addView(btnRow);
+        root.addView(statusCard);
+
+        // Multi-key long-press bindings card
+        LinearLayout bindCard = makeCard();
+        bindCard.addView(makeSectionTitle("Keypad Long-Press Bindings"));
+        bindCard.addView(makeSwitch("Enable key bindings", Prefs.isAssistKeyEnabled(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_ASSIST_KEY_ENABLED, checked).apply();
+        }));
+        mBindingsContainer = new LinearLayout(this);
+        mBindingsContainer.setOrientation(LinearLayout.VERTICAL);
+        bindCard.addView(mBindingsContainer);
+
+        bindCard.addView(makeButton("+ Add key binding", v -> showKeyChoiceForNewBinding()));
+
+        int holdMs = Prefs.getAssistKeyHoldMs(this);
+        mHoldTimeLabel = makeText("Hold duration: " + holdMs + " ms", 12, false);
+        mHoldTimeLabel.setPadding(0, dp(6), 0, 0);
+        bindCard.addView(mHoldTimeLabel);
+        SeekBar sbHold = new SeekBar(this);
+        sbHold.setMax(12); // 300..900 ms step 50
+        sbHold.setProgress(Math.max(0, Math.min(12, (holdMs - 300) / 50)));
+        sbHold.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                int ms = 300 + p * 50;
+                mHoldTimeLabel.setText("Hold duration: " + ms + " ms");
+                if (fromUser) {
+                    Prefs.get(MainActivity.this).edit().putInt(Prefs.KEY_ASSIST_KEY_HOLD_MS, ms).apply();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        bindCard.addView(sbHold);
+        root.addView(bindCard);
+
+        // Speed Dial card
+        LinearLayout sdCard = makeCard();
+        sdCard.addView(makeSectionTitle("Speed Dial (Long-Press 0–9)"));
+        sdCard.addView(makeSwitch("Enable speed dial", Prefs.isSpeedDialEnabled(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_SPEED_DIAL_ENABLED, checked).apply();
+        }));
+        mSpeedScopeBtn = makeButton("", v -> {
+            boolean homeOnly = !Prefs.isSpeedDialHomeOnly(this);
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_SPEED_DIAL_HOME_ONLY, homeOnly).apply();
+            updateLabels();
+        });
+        sdCard.addView(mSpeedScopeBtn);
+
+        mSpeedModeBtn = makeButton("", v -> {
+            boolean direct = !Prefs.isSpeedDialDirectCall(this);
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_SPEED_DIAL_DIRECT_CALL, direct).apply();
+            updateLabels();
+            if (direct && checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 201);
+            }
+        });
+        sdCard.addView(mSpeedModeBtn);
+
+        mSpeedDialContainer = new LinearLayout(this);
+        mSpeedDialContainer.setOrientation(LinearLayout.VERTICAL);
+        sdCard.addView(mSpeedDialContainer);
+
+        sdCard.addView(makeButton("+ Assign digit (0–9)", v -> showSpeedDialDigitPicker()));
+        root.addView(sdCard);
+
+        // Corner Swipe -> Assistant card
+        LinearLayout cornerCard = makeCard();
+        cornerCard.addView(makeSectionTitle("Corner Swipe → Assistant"));
+        cornerCard.addView(makeSwitch("Enable bottom-corner swipe", Prefs.isCornerAssistEnabled(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_CORNER_ASSIST_ENABLED, checked).apply();
+            notifyConfigChanged();
+        }));
+        mCornerAssistBtn = makeButton("", v -> showAssistantPicker("Corner swipe assistant", Prefs.KEY_CORNER_ASSISTANT));
+        cornerCard.addView(mCornerAssistBtn);
+
+        int cornerDp = Prefs.getCornerSizeDp(this);
+        mCornerSizeLabel = makeText("Corner grab size: " + cornerDp + " dp", 12, false);
+        mCornerSizeLabel.setPadding(0, dp(6), 0, 0);
+        cornerCard.addView(mCornerSizeLabel);
+        SeekBar sbCorner = new SeekBar(this);
+        sbCorner.setMax(44); // 32..76 dp
+        sbCorner.setProgress(Math.max(0, Math.min(44, cornerDp - 32)));
+        sbCorner.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                int v = p + 32;
+                mCornerSizeLabel.setText("Corner grab size: " + v + " dp");
+                if (fromUser) {
+                    Prefs.get(MainActivity.this).edit().putInt(Prefs.KEY_CORNER_SIZE_DP, v).apply();
+                    notifyConfigChanged();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        cornerCard.addView(sbCorner);
+        cornerCard.addView(makeButton("Test corner assistant",
+                v -> sendBroadcast(new Intent(Prefs.ACTION_LAUNCH_CORNER_ASSIST))));
+        root.addView(cornerCard);
+
+        // Rotation card
+        LinearLayout rotCard = makeCard();
+        rotCard.addView(makeSectionTitle("Tilt-to-Rotate Button"));
+        rotCard.addView(makeSwitch("Enable rotate suggestion", Prefs.isRotateEnabled(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_ROTATE_ENABLED, checked).apply();
+            notifyConfigChanged();
+        }));
+        rotCard.addView(makeSwitch("Allow 180° upside-down", Prefs.isRotateAllow180(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_ROTATE_ALLOW_180, checked).apply();
+            notifyConfigChanged();
+        }));
+        int timeoutSec = Prefs.getRotateTimeoutMs(this) / 1000;
+        mTimeoutLabel = makeText("Auto-hide timeout: " + timeoutSec + " s", 12, false);
+        mTimeoutLabel.setPadding(0, dp(6), 0, 0);
+        rotCard.addView(mTimeoutLabel);
+        SeekBar sbTimeout = new SeekBar(this);
+        sbTimeout.setMax(8);
+        sbTimeout.setProgress(Math.max(0, Math.min(8, timeoutSec - 2)));
+        sbTimeout.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
+                int sec = p + 2;
+                mTimeoutLabel.setText("Auto-hide timeout: " + sec + " s");
+                if (fromUser) {
+                    Prefs.get(MainActivity.this).edit().putInt(Prefs.KEY_ROTATE_TIMEOUT_MS, sec * 1000).apply();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        rotCard.addView(sbTimeout);
+        rotCard.addView(makeButton("Preview rotate button",
+                v -> sendBroadcast(new Intent(Prefs.ACTION_PREVIEW_ROTATE))));
+        root.addView(rotCard);
+
+        // Edge back card
+        LinearLayout backCard = makeCard();
+        backCard.addView(makeSectionTitle("Edge-Back Gestures"));
+        backCard.addView(makeSwitch("Enable left/right edge back", Prefs.isEdgeBackEnabled(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_EDGE_BACK_ENABLED, checked).apply();
+            notifyConfigChanged();
+        }));
+        backCard.addView(makeSwitch("Haptic tick at threshold", Prefs.isEdgeHaptics(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_EDGE_HAPTICS, checked).apply();
+        }));
+        int widthDp = Prefs.getEdgeWidthDp(this);
+        mEdgeWidthLabel = makeText("Edge grab width: " + widthDp + " dp", 12, false);
+        mEdgeWidthLabel.setPadding(0, dp(6), 0, 0);
+        backCard.addView(mEdgeWidthLabel);
+        SeekBar sbWidth = new SeekBar(this);
+        sbWidth.setMax(26);
+        sbWidth.setProgress(Math.max(0, Math.min(26, widthDp - 14)));
+        sbWidth.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
+                int w = p + 14;
+                mEdgeWidthLabel.setText("Edge grab width: " + w + " dp");
+                if (fromUser) {
+                    Prefs.get(MainActivity.this).edit().putInt(Prefs.KEY_EDGE_WIDTH_DP, w).apply();
+                    notifyConfigChanged();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        backCard.addView(sbWidth);
+        backCard.addView(makeSwitch("Fallback touch strips (if daemon off)", Prefs.isEdgeFallbackStrips(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_EDGE_FALLBACK_STRIPS, checked).apply();
+            notifyConfigChanged();
+        }));
+        root.addView(backCard);
+
+        setContentView(scroll);
+        updateLabels();
+        refreshLists();
+        refreshStatus();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        registerReceiver(mKeyDetectedReceiver, new IntentFilter(Prefs.ACTION_KEY_DETECTED), Context.RECEIVER_NOT_EXPORTED);
+        updateLabels();
+        refreshLists();
+        refreshStatus();
+        mHandler.postDelayed(mRefreshRunnable, 1200);
+    }
+
+    @Override
+    protected void onPause() {
+        Prefs.detectingKey = false;
+        mDetectForNewBinding = false;
+        try { unregisterReceiver(mKeyDetectedReceiver); } catch (Throwable ignored) {}
+        mHandler.removeCallbacks(mRefreshRunnable);
+        super.onPause();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        String name = null;
+        String number = null;
+        try (Cursor c = getContentResolver().query(
+                uri,
+                new String[]{
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER
+                },
+                null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                name = c.getString(0);
+                number = c.getString(1);
+            }
+        } catch (Throwable t) {
+            Toast.makeText(this, "Could not read contact", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (number == null || number.trim().isEmpty()) {
+            Toast.makeText(this, "Contact has no phone number", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        number = number.trim();
+        if (name == null || name.trim().isEmpty()) name = number;
+
+        if (requestCode == REQ_PICK_SPEED_DIAL_CONTACT && mPendingSpeedDialDigit >= 0) {
+            Prefs.setSpeedDial(this, mPendingSpeedDialDigit, number, name);
+            mPendingSpeedDialDigit = -1;
+            refreshLists();
+        } else if (requestCode == REQ_PICK_BINDING_CONTACT && mPendingBindingKey > 0) {
+            Prefs.upsertKeyBinding(this,
+                    new Prefs.KeyBinding(mPendingBindingKey, Prefs.PREFIX_CALL + number, "Call " + name));
+            mPendingBindingKey = 0;
+            refreshLists();
+        }
+    }
+
+    private void refreshLists() {
+        mBindingsContainer.removeAllViews();
+        List<Prefs.KeyBinding> bindings = Prefs.getKeyBindings(this);
+        if (bindings.isEmpty()) {
+            TextView empty = makeText("No bindings yet.", 11, false);
+            empty.setAlpha(0.7f);
+            mBindingsContainer.addView(empty);
+        } else {
+            for (Prefs.KeyBinding b : bindings) {
+                Button row = makeButton(Prefs.formatKeyName(b.keyCode) + " → " + b.label,
+                        v -> showEditBindingDialog(b));
+                mBindingsContainer.addView(row);
+            }
+        }
+
+        mSpeedDialContainer.removeAllViews();
+        Map<Integer, Prefs.SpeedDialEntry> sds = Prefs.getSpeedDials(this);
+        if (sds.isEmpty()) {
+            TextView empty = makeText("No speed dials assigned yet.", 11, false);
+            empty.setAlpha(0.7f);
+            mSpeedDialContainer.addView(empty);
+        } else {
+            for (Prefs.SpeedDialEntry e : sds.values()) {
+                Button row = makeButton(e.digit + " → " + e.name + (e.name.equals(e.number) ? "" : " (" + e.number + ")"),
+                        v -> showSpeedDialActionPicker(e.digit, e));
+                mSpeedDialContainer.addView(row);
+            }
+        }
+    }
+
+    private void showEditBindingDialog(Prefs.KeyBinding b) {
+        String[] opts = {"Change action", "Change key", "Remove binding"};
+        new AlertDialog.Builder(this)
+                .setTitle(Prefs.formatKeyName(b.keyCode) + " → " + b.label)
+                .setItems(opts, (d, which) -> {
+                    if (which == 0) {
+                        showBindingTargetPicker(b.keyCode);
+                    } else if (which == 1) {
+                        Prefs.removeKeyBinding(this, b.keyCode);
+                        refreshLists();
+                        showKeyChoiceForNewBinding();
+                    } else {
+                        Prefs.removeKeyBinding(this, b.keyCode);
+                        refreshLists();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showKeyChoiceForNewBinding() {
+        final int[] codes = {
+                KeyEvent.KEYCODE_CALL,
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_STAR,
+                KeyEvent.KEYCODE_POUND,
+                -1
+        };
+        String[] labels = {
+                "Call / Phone",
+                "Menu",
+                "Back",
+                "OK / Center",
+                "Star (*)",
+                "Pound (#)",
+                "Detect next physical key press…"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Pick physical button")
+                .setItems(labels, (d, which) -> {
+                    if (codes[which] == -1) {
+                        mDetectForNewBinding = true;
+                        sendBroadcast(new Intent(Prefs.ACTION_DETECT_KEY));
+                        Toast.makeText(this, "Press the physical button now…", Toast.LENGTH_LONG).show();
+                    } else {
+                        showBindingTargetPicker(codes[which]);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showBindingTargetPicker(int keyCode) {
+        String[] categories = {
+                "Assistant (Gemini / default / etc.)",
+                "Open an installed app…",
+                "Call a contact…",
+                "Call a phone number…"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Long-press " + Prefs.formatKeyName(keyCode))
+                .setItems(categories, (d, which) -> {
+                    if (which == 0) {
+                        List<AssistantHelper.Choice> choices = AssistantHelper.queryChoices(this);
+                        String[] labels = new String[choices.size()];
+                        for (int i = 0; i < choices.size(); i++) labels[i] = choices.get(i).label;
+                        new AlertDialog.Builder(this)
+                                .setTitle("Pick assistant")
+                                .setItems(labels, (d2, i2) -> {
+                                    AssistantHelper.Choice c = choices.get(i2);
+                                    if (Prefs.ASSIST_NONE.equals(c.value)) {
+                                        Prefs.removeKeyBinding(this, keyCode);
+                                    } else {
+                                        Prefs.upsertKeyBinding(this, new Prefs.KeyBinding(
+                                                keyCode, c.value, AssistantHelper.getDisplayLabel(this, c.value)));
+                                    }
+                                    refreshLists();
+                                })
+                                .setNegativeButton("Cancel", null)
+                                .show();
+                    } else if (which == 1) {
+                        List<AssistantHelper.Choice> apps = AssistantHelper.queryLaunchableApps(this);
+                        String[] labels = new String[apps.size()];
+                        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
+                        new AlertDialog.Builder(this)
+                                .setTitle("Pick app")
+                                .setItems(labels, (d2, i2) -> {
+                                    AssistantHelper.Choice c = apps.get(i2);
+                                    Prefs.upsertKeyBinding(this, new Prefs.KeyBinding(keyCode, c.value, c.label));
+                                    refreshLists();
+                                })
+                                .setNegativeButton("Cancel", null)
+                                .show();
+                    } else if (which == 2) {
+                        mPendingBindingKey = keyCode;
+                        launchContactPicker(REQ_PICK_BINDING_CONTACT);
+                    } else {
+                        showNumberDialog("Call number on long-press", "", "", (num, nm) -> {
+                            Prefs.upsertKeyBinding(this, new Prefs.KeyBinding(
+                                    keyCode, Prefs.PREFIX_CALL + num, "Call " + nm));
+                            refreshLists();
+                        });
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showSpeedDialDigitPicker() {
+        String[] digits = {"2", "3", "4", "5", "6", "7", "8", "9", "1", "0"};
+        new AlertDialog.Builder(this)
+                .setTitle("Pick number key")
+                .setItems(digits, (d, which) -> {
+                    int digit = Integer.parseInt(digits[which]);
+                    showSpeedDialActionPicker(digit, Prefs.getSpeedDials(this).get(digit));
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showSpeedDialActionPicker(int digit, Prefs.SpeedDialEntry existing) {
+        String[] opts = existing != null
+                ? new String[]{"Pick contact…", "Enter phone number…", "Test call", "Clear digit " + digit}
+                : new String[]{"Pick contact…", "Enter phone number…"};
+        new AlertDialog.Builder(this)
+                .setTitle("Speed dial key " + digit)
+                .setItems(opts, (d, which) -> {
+                    if (which == 0) {
+                        mPendingSpeedDialDigit = digit;
+                        launchContactPicker(REQ_PICK_SPEED_DIAL_CONTACT);
+                    } else if (which == 1) {
+                        showNumberDialog("Speed dial " + digit,
+                                existing != null ? existing.number : "",
+                                existing != null ? existing.name : "",
+                                (num, nm) -> {
+                                    Prefs.setSpeedDial(this, digit, num, nm);
+                                    refreshLists();
+                                });
+                    } else if (which == 2 && existing != null) {
+                        AssistantHelper.placeCall(this, existing.number, Prefs.isSpeedDialDirectCall(this));
+                    } else if (which == 3) {
+                        Prefs.setSpeedDial(this, digit, "", "");
+                        refreshLists();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void launchContactPicker(int reqCode) {
+        try {
+            Intent pick = new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
+            startActivityForResult(pick, reqCode);
+        } catch (Throwable t) {
+            Toast.makeText(this, "No contact picker available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private interface NumberCallback {
+        void onSave(String number, String name);
+    }
+
+    private void showNumberDialog(String title, String curNum, String curName, NumberCallback cb) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(10), dp(18), 0);
+
+        EditText etNum = new EditText(this);
+        etNum.setHint("Phone number");
+        etNum.setInputType(InputType.TYPE_CLASS_PHONE);
+        etNum.setText(curNum);
+        box.addView(etNum);
+
+        EditText etName = new EditText(this);
+        etName.setHint("Label (optional)");
+        etName.setText(curName);
+        box.addView(etName);
+
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(box)
+                .setPositiveButton("Save", (d, w) -> {
+                    String num = etNum.getText().toString().trim();
+                    String nm = etName.getText().toString().trim();
+                    if (!num.isEmpty()) cb.onSave(num, nm.isEmpty() ? num : nm);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showAssistantPicker(String title, final String prefKey) {
+        final List<AssistantHelper.Choice> choices = AssistantHelper.queryChoices(this);
+        String current = Prefs.get(this).getString(prefKey, Prefs.ASSIST_GEMINI_OVERLAY);
+        String[] labels = new String[choices.size()];
+        int checked = 0;
+        for (int i = 0; i < choices.size(); i++) {
+            labels[i] = choices.get(i).label;
+            if (choices.get(i).value.equals(current)) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.get(this).edit().putString(prefKey, choices.get(which).value).apply();
+                    updateLabels();
+                    notifyConfigChanged();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void updateLabels() {
+        if (mCornerAssistBtn != null) {
+            mCornerAssistBtn.setText("Assistant: " + AssistantHelper.getDisplayLabel(this, Prefs.getCornerAssistant(this)));
+        }
+        if (mSpeedScopeBtn != null) {
+            mSpeedScopeBtn.setText("Scope: " + (Prefs.isSpeedDialHomeOnly(this)
+                    ? "Home screen only" : "Everywhere (except Dialer)"));
+        }
+        if (mSpeedModeBtn != null) {
+            boolean direct = Prefs.isSpeedDialDirectCall(this);
+            boolean granted = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
+            mSpeedModeBtn.setText("Action: " + (direct
+                    ? (granted ? "Direct call" : "Direct call (needs perm)")
+                    : "Open dialer"));
+        }
+    }
+
+    private void refreshStatus() {
+        boolean svc = Prefs.serviceRunning;
+        boolean canWrite = Settings.System.canWrite(this);
+        boolean daemon = Prefs.daemonConnected;
+        mStatusService.setText("Service: " + (svc ? "Active" : "Disabled"));
+        mStatusWrite.setText("Modify settings: " + (canWrite ? "Granted" : "Missing"));
+        mStatusDaemon.setText("Edge monitor: " + (daemon ? ("Active (" + Prefs.daemonMode + ")") : "Not connected"));
+    }
+
+    private void notifyConfigChanged() {
+        sendBroadcast(new Intent(Prefs.ACTION_CONFIG_CHANGED));
+    }
+
+    private Button makeButton(String text, android.view.View.OnClickListener listener) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(12);
+        b.setOnClickListener(listener);
+        return b;
+    }
+
+    private LinearLayout makeCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(0x18888888);
+        card.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(10));
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private TextView makeSectionTitle(String text) {
+        TextView tv = makeText(text, 13, true);
+        tv.setPadding(0, 0, 0, dp(4));
+        return tv;
+    }
+
+    private TextView makeText(String text, float sp, boolean bold) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(sp);
+        if (bold) tv.setTypeface(tv.getTypeface(), Typeface.BOLD);
+        return tv;
+    }
+
+    private Switch makeSwitch(String label, boolean initial, android.widget.CompoundButton.OnCheckedChangeListener listener) {
+        Switch sw = new Switch(this);
+        sw.setText(label);
+        sw.setTextSize(12);
+        sw.setChecked(initial);
+        sw.setGravity(Gravity.CENTER_VERTICAL);
+        sw.setPadding(0, dp(4), 0, dp(4));
+        sw.setOnCheckedChangeListener(listener);
+        return sw;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * mD);
+    }
+}

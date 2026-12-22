@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Qin Gestures</string>
+    <string name="service_label">Qin Rotate &amp; Edge Back</string>
+    <string name="service_description">Shows a bottom-left tilt-to-rotate suggestion button when auto-rotate is off, and restores left/right edge swipe-to-go-back on DumberOS.</string>
+</resources>

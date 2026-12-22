@@ -1,0 +1,6 @@
+id=qin_gestures
+name=Qin F22 Rotate, Edge-Back, Key Bindings & Speed Dial
+version=v1.4
+versionCode=104
+author=local
+description=For Qin F22 Pro (DumberOS 21): bottom-left tilt-to-rotate button, zero-interference edge-back gestures, bottom-corner swipe to Assistant, multi-button long-press bindings (apps/assistants/contacts), and number-key speed dial.

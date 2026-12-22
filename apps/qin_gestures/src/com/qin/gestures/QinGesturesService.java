@@ -1,0 +1,537 @@
+package com.qin.gestures;
+
+import android.accessibilityservice.AccessibilityService;
+import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
+import android.database.ContentObserver;
+import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.Settings;
+import android.view.Display;
+import android.view.KeyEvent;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+
+public final class QinGesturesService extends AccessibilityService {
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private RotationButtonController mRotationController;
+    private EdgeBackOverlay mEdgeOverlay;
+    private CornerAssistOverlay mCornerOverlay;
+    private EdgeBackFallbackStrips mFallbackStrips;
+    private PowerManager mPm;
+    private KeyguardManager mKm;
+    private WindowManager mWm;
+    private DisplayManager mDm;
+    private ContentResolver mCr;
+
+    private volatile boolean mServerRunning = false;
+    private ServerSocket mServerSocket;
+    private volatile BufferedWriter mDaemonWriter;
+    private final Object mWriterLock = new Object();
+
+    // Foreground package tracking for Speed Dial scope
+    private String mHomePackage = "com.android.launcher3";
+    private String mForegroundPackage = "";
+
+    // Hardware key long-press state
+    private boolean mKeyHeld = false;
+    private boolean mKeyLongPressFired = false;
+    private int mHeldKeyCode = 0;
+    private String mHeldTarget = null;
+    private boolean mHeldIsSpeedDial = false;
+    private int mBypassKeyCode = 0;
+    private long mBypassUntilMs = 0L;
+
+    private final Runnable mKeyLongPressRunnable = () -> {
+        if (!mKeyHeld) return;
+        mKeyLongPressFired = true;
+        if (Prefs.isEdgeHaptics(QinGesturesService.this)) {
+            pulseHaptic(22);
+        }
+        String target = mHeldTarget;
+        boolean isSpeedDial = mHeldIsSpeedDial;
+        if (target != null) {
+            if (isSpeedDial) {
+                AssistantHelper.placeCall(QinGesturesService.this, target,
+                        Prefs.isSpeedDialDirectCall(QinGesturesService.this));
+            } else {
+                launchTarget(target);
+            }
+        }
+    };
+
+    private final BroadcastReceiver mReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || intent.getAction() == null) return;
+            String action = intent.getAction();
+            if (Prefs.ACTION_PREVIEW_ROTATE.equals(action)) {
+                if (mRotationController != null) mRotationController.preview();
+            } else if (Prefs.ACTION_CONFIG_CHANGED.equals(action)) {
+                if (mRotationController != null) mRotationController.onConfigChanged();
+                pushConfigAndFallback();
+            } else if (Prefs.ACTION_LAUNCH_CORNER_ASSIST.equals(action)) {
+                launchTarget(Prefs.getCornerAssistant(QinGesturesService.this));
+            } else if (Prefs.ACTION_LAUNCH_KEY_ASSIST.equals(action)) {
+                launchTarget(Prefs.getKeyAssistant(QinGesturesService.this));
+            } else if (Prefs.ACTION_DETECT_KEY.equals(action)) {
+                Prefs.detectingKey = true;
+            } else if (Intent.ACTION_SCREEN_OFF.equals(action)
+                    || Intent.ACTION_SCREEN_ON.equals(action)
+                    || Intent.ACTION_USER_PRESENT.equals(action)) {
+                updateEnvironment();
+            }
+        }
+    };
+
+    private final ContentObserver mSecureObserver = new ContentObserver(mHandler) {
+        @Override
+        public void onChange(boolean selfChange) {
+            pushConfigAndFallback();
+        }
+    };
+
+    private final DisplayManager.DisplayListener mDisplayListener = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int displayId) {}
+        @Override public void onDisplayRemoved(int displayId) {}
+        @Override public void onDisplayChanged(int displayId) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                pushConfigAndFallback();
+            }
+        }
+    };
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        Prefs.serviceRunning = true;
+
+        mPm = getSystemService(PowerManager.class);
+        mKm = getSystemService(KeyguardManager.class);
+        mWm = getSystemService(WindowManager.class);
+        mDm = getSystemService(DisplayManager.class);
+        mCr = getContentResolver();
+
+        resolveHomePackage();
+
+        mRotationController = new RotationButtonController(this);
+        mRotationController.start();
+
+        mEdgeOverlay = new EdgeBackOverlay(this);
+        mCornerOverlay = new CornerAssistOverlay(this);
+        mFallbackStrips = new EdgeBackFallbackStrips(this, mEdgeOverlay);
+
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        f.addAction(Prefs.ACTION_PREVIEW_ROTATE);
+        f.addAction(Prefs.ACTION_CONFIG_CHANGED);
+        f.addAction(Prefs.ACTION_LAUNCH_CORNER_ASSIST);
+        f.addAction(Prefs.ACTION_LAUNCH_KEY_ASSIST);
+        f.addAction(Prefs.ACTION_DETECT_KEY);
+        registerReceiver(mReceiver, f, Context.RECEIVER_EXPORTED);
+
+        mCr.registerContentObserver(Settings.Secure.getUriFor("navigation_mode"), false, mSecureObserver);
+        mCr.registerContentObserver(Settings.Secure.getUriFor("back_gesture_inset_scale_left"), false, mSecureObserver);
+        mCr.registerContentObserver(Settings.Secure.getUriFor("back_gesture_inset_scale_right"), false, mSecureObserver);
+        mDm.registerDisplayListener(mDisplayListener, mHandler);
+
+        startLoopbackServer();
+        updateEnvironment();
+    }
+
+    private void resolveHomePackage() {
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            ResolveInfo ri = getPackageManager().resolveActivity(home, 0);
+            if (ri != null && ri.activityInfo != null) {
+                mHomePackage = ri.activityInfo.packageName;
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence pkgCs = event.getPackageName();
+        if (pkgCs == null) return;
+        String pkg = pkgCs.toString();
+        if (pkg.isEmpty()
+                || "android".equals(pkg)
+                || getPackageName().equals(pkg)
+                || "com.android.systemui".equals(pkg)
+                || pkg.contains("inputmethod")
+                || pkg.contains("tt9")) {
+            return;
+        }
+        mForegroundPackage = pkg;
+    }
+
+    @Override
+    protected boolean onKeyEvent(KeyEvent event) {
+        int keyCode = event.getKeyCode();
+        int action = event.getAction();
+
+        // Never intercept Power or Volume keys
+        if (keyCode == KeyEvent.KEYCODE_POWER
+                || keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            return false;
+        }
+
+        // One-shot "Detect key" mode from MainActivity
+        if (Prefs.detectingKey) {
+            if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                Prefs.detectingKey = false;
+                Intent done = new Intent(Prefs.ACTION_KEY_DETECTED);
+                done.putExtra(Prefs.EXTRA_KEY_CODE, keyCode);
+                done.setPackage(getPackageName());
+                sendBroadcast(done);
+            }
+            return true;
+        }
+
+        // Ignore synthetic key event we just replayed for a short press
+        if (keyCode == mBypassKeyCode && SystemClock.uptimeMillis() < mBypassUntilMs) {
+            return false;
+        }
+
+        // Handle release of currently held key first so it always finishes cleanly
+        if (action == KeyEvent.ACTION_UP && mKeyHeld && keyCode == mHeldKeyCode) {
+            mHandler.removeCallbacks(mKeyLongPressRunnable);
+            boolean wasFired = mKeyLongPressFired;
+            int replayCode = mHeldKeyCode;
+            cancelHeldKey();
+            if (!wasFired && !event.isCanceled() && replayCode != 0) {
+                replayShortPress(replayCode);
+            }
+            return true;
+        }
+        if (action == KeyEvent.ACTION_DOWN && mKeyHeld && keyCode == mHeldKeyCode) {
+            return true; // swallow repeats
+        }
+
+        boolean interactive = (mPm == null) || mPm.isInteractive();
+        boolean locked = (mKm != null) && mKm.isKeyguardLocked();
+        if (!interactive || locked) {
+            cancelHeldKey();
+            return false;
+        }
+
+        // 1. Check custom multi-key long-press bindings
+        String matchedTarget = null;
+        boolean matchedSpeedDial = false;
+
+        if (Prefs.isAssistKeyEnabled(this)) {
+            Prefs.KeyBinding b = Prefs.findBindingForKey(this, keyCode);
+            if (b != null) {
+                matchedTarget = b.target;
+            }
+        }
+
+        // 2. Check number-key speed dial if no explicit key binding matched
+        if (matchedTarget == null && Prefs.isSpeedDialEnabled(this)) {
+            int digit = Prefs.keyCodeToDigit(keyCode);
+            if (digit >= 0 && isSpeedDialAllowedNow()) {
+                Prefs.SpeedDialEntry sd = Prefs.getSpeedDials(this).get(digit);
+                if (sd != null) {
+                    matchedTarget = sd.number;
+                    matchedSpeedDial = true;
+                }
+            }
+        }
+
+        if (matchedTarget == null) return false;
+
+        if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            mKeyHeld = true;
+            mKeyLongPressFired = false;
+            mHeldKeyCode = keyCode;
+            mHeldTarget = matchedTarget;
+            mHeldIsSpeedDial = matchedSpeedDial;
+            mHandler.removeCallbacks(mKeyLongPressRunnable);
+            mHandler.postDelayed(mKeyLongPressRunnable, Prefs.getAssistKeyHoldMs(this));
+            return true;
+        }
+        return false;
+    }
+
+    private boolean isSpeedDialAllowedNow() {
+        String fg = mForegroundPackage;
+        if (Prefs.isSpeedDialHomeOnly(this)) {
+            return fg.equals(mHomePackage);
+        }
+        // Everywhere except dialer/contacts so we don't hijack dialing
+        if (fg.equals("com.android.dialer")
+                || fg.equals("com.google.android.dialer")
+                || fg.equals("com.android.contacts")) {
+            return false;
+        }
+        return true;
+    }
+
+    private void cancelHeldKey() {
+        mHandler.removeCallbacks(mKeyLongPressRunnable);
+        mKeyHeld = false;
+        mKeyLongPressFired = false;
+        mHeldKeyCode = 0;
+        mHeldTarget = null;
+        mHeldIsSpeedDial = false;
+    }
+
+    private void launchTarget(String target) {
+        if (Prefs.ASSIST_GEMINI_OVERLAY.equals(target)) {
+            if (Prefs.daemonConnected) {
+                sendDaemonLine("KEY " + KeyEvent.KEYCODE_ASSIST);
+            } else {
+                AssistantHelper.launch(this, Prefs.ASSIST_DEFAULT);
+            }
+            return;
+        }
+        AssistantHelper.launch(this, target);
+    }
+
+    private void replayShortPress(int keyCode) {
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            return;
+        }
+        mBypassKeyCode = keyCode;
+        mBypassUntilMs = SystemClock.uptimeMillis() + 240L;
+        sendDaemonLine("KEY " + keyCode);
+    }
+
+    private void pulseHaptic(int ms) {
+        try {
+            Vibrator v = getSystemService(Vibrator.class);
+            if (v != null && v.hasVibrator()) {
+                v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onInterrupt() {}
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (mRotationController != null) mRotationController.onConfigChanged();
+        pushConfigAndFallback();
+    }
+
+    @Override
+    public void onDestroy() {
+        cancelHeldKey();
+        Prefs.serviceRunning = false;
+        Prefs.daemonConnected = false;
+        Prefs.daemonMode = "disconnected";
+        mServerRunning = false;
+        if (mServerSocket != null) {
+            try { mServerSocket.close(); } catch (Throwable ignored) {}
+        }
+        try { unregisterReceiver(mReceiver); } catch (Throwable ignored) {}
+        try { mCr.unregisterContentObserver(mSecureObserver); } catch (Throwable ignored) {}
+        try { mDm.unregisterDisplayListener(mDisplayListener); } catch (Throwable ignored) {}
+        if (mRotationController != null) mRotationController.stop();
+        if (mFallbackStrips != null) mFallbackStrips.detach();
+        if (mEdgeOverlay != null) mEdgeOverlay.destroy();
+        if (mCornerOverlay != null) mCornerOverlay.destroy();
+        super.onDestroy();
+    }
+
+    private void updateEnvironment() {
+        boolean interactive = (mPm == null) || mPm.isInteractive();
+        boolean locked = (mKm != null) && mKm.isKeyguardLocked();
+        if (!interactive || locked) {
+            cancelHeldKey();
+        }
+        if (mRotationController != null) {
+            mRotationController.onEnvironmentChanged(interactive, locked);
+        }
+        pushConfigAndFallback();
+    }
+
+    private void sendDaemonLine(final String msg) {
+        synchronized (mWriterLock) {
+            if (mDaemonWriter == null) return;
+        }
+        new Thread(() -> {
+            try {
+                synchronized (mWriterLock) {
+                    if (mDaemonWriter != null) {
+                        mDaemonWriter.write(msg);
+                        mDaemonWriter.write('\n');
+                        mDaemonWriter.flush();
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }, "QinDaemonTx").start();
+    }
+
+    private void pushConfigAndFallback() {
+        Rect bounds = mWm.getMaximumWindowMetrics().getBounds();
+        int screenW = bounds.width();
+        int screenH = bounds.height();
+        float density = getResources().getDisplayMetrics().density;
+
+        boolean edgeEnabled = Prefs.isEdgeBackEnabled(this);
+        int baseEdgePx = Math.round(Prefs.getEdgeWidthDp(this) * density);
+        float scaleL = Settings.Secure.getFloat(mCr, "back_gesture_inset_scale_left", 1.0f);
+        float scaleR = Settings.Secure.getFloat(mCr, "back_gesture_inset_scale_right", 1.0f);
+        int edgeL = Math.max(0, Math.round(baseEdgePx * scaleL));
+        int edgeR = Math.max(0, Math.round(baseEdgePx * scaleR));
+        int bottomExclPx = Math.round(32f * density);
+        int topExclPx = Math.round(28f * density);
+        int thresholdPx = Math.round(36f * density);
+        int slopPx = Math.round(8f * density);
+        boolean interactive = (mPm == null) || mPm.isInteractive();
+        boolean unlocked = (mKm == null) || !mKm.isKeyguardLocked();
+        int navMode = Settings.Secure.getInt(mCr, "navigation_mode", 2);
+
+        boolean cornerEnabled = Prefs.isCornerAssistEnabled(this)
+                && !Prefs.ASSIST_NONE.equals(Prefs.getCornerAssistant(this));
+        int cornerSizePx = Math.round(Prefs.getCornerSizeDp(this) * density);
+        int cornerThresholdPx = Math.round(38f * density);
+
+        String cfg = "CFG " + (edgeEnabled ? 1 : 0)
+                + " " + edgeL + " " + edgeR
+                + " " + bottomExclPx + " " + topExclPx
+                + " " + thresholdPx + " " + slopPx
+                + " " + screenW + " " + screenH
+                + " " + (interactive ? 1 : 0)
+                + " " + (unlocked ? 1 : 0)
+                + " " + navMode
+                + " " + (cornerEnabled ? 1 : 0)
+                + " " + cornerSizePx
+                + " " + cornerThresholdPx;
+
+        sendDaemonLine(cfg);
+
+        boolean useFallback = edgeEnabled && Prefs.isEdgeFallbackStrips(this)
+                && !Prefs.daemonConnected && navMode == 2 && unlocked && interactive;
+        if (mFallbackStrips != null) {
+            mFallbackStrips.update(useFallback, Prefs.getEdgeWidthDp(this), screenH);
+        }
+    }
+
+    private void startLoopbackServer() {
+        if (mServerRunning) return;
+        mServerRunning = true;
+        Thread server = new Thread(() -> {
+            while (mServerRunning) {
+                try {
+                    mServerSocket = new ServerSocket(Prefs.DAEMON_PORT, 4, InetAddress.getByName("127.0.0.1"));
+                    mServerSocket.setReuseAddress(true);
+                    while (mServerRunning) {
+                        Socket client = mServerSocket.accept();
+                        handleClient(client);
+                    }
+                } catch (Throwable t) {
+                    if (mServerRunning) {
+                        try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
+                    }
+                } finally {
+                    if (mServerSocket != null) {
+                        try { mServerSocket.close(); } catch (Throwable ignored) {}
+                        mServerSocket = null;
+                    }
+                }
+            }
+        }, "QinEdgeServer");
+        server.setDaemon(true);
+        server.start();
+    }
+
+    private void handleClient(Socket client) {
+        try {
+            client.setTcpNoDelay(true);
+            BufferedReader r = new BufferedReader(
+                    new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
+            BufferedWriter w = new BufferedWriter(
+                    new OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8));
+            synchronized (mWriterLock) {
+                mDaemonWriter = w;
+            }
+            Prefs.daemonConnected = true;
+            Prefs.daemonLastHeartbeatMs = System.currentTimeMillis();
+            mHandler.post(this::pushConfigAndFallback);
+
+            String line;
+            while (mServerRunning && (line = r.readLine()) != null) {
+                Prefs.daemonLastHeartbeatMs = System.currentTimeMillis();
+                if (line.startsWith("HELLO ")) {
+                    Prefs.daemonMode = line.substring(6).trim();
+                    mHandler.post(this::pushConfigAndFallback);
+                } else if (line.equals("PING")) {
+                    // Heartbeat ok
+                } else if (line.startsWith("D ")) {
+                    String[] p = line.split(" ");
+                    if (p.length >= 3) {
+                        final boolean left = "L".equals(p[1]);
+                        final float y = Float.parseFloat(p[2]);
+                        mHandler.post(() -> mEdgeOverlay.onGestureStart(left, y));
+                    }
+                } else if (line.startsWith("M ")) {
+                    String[] p = line.split(" ");
+                    if (p.length >= 3) {
+                        final float prog = Float.parseFloat(p[1]);
+                        final boolean trig = "1".equals(p[2]);
+                        mHandler.post(() -> mEdgeOverlay.onGestureMove(prog, trig));
+                    }
+                } else if (line.equals("C")) {
+                    mHandler.post(() -> mEdgeOverlay.onGestureCommit());
+                } else if (line.equals("X")) {
+                    mHandler.post(() -> mEdgeOverlay.onGestureCancel());
+                } else if (line.startsWith("AD ")) {
+                    final boolean left = line.endsWith("L");
+                    mHandler.post(() -> mCornerOverlay.onStart(left));
+                } else if (line.startsWith("AM ")) {
+                    String[] p = line.split(" ");
+                    if (p.length >= 3) {
+                        final float prog = Float.parseFloat(p[1]);
+                        final boolean trig = "1".equals(p[2]);
+                        mHandler.post(() -> mCornerOverlay.onMove(prog, trig));
+                    }
+                } else if (line.equals("AC")) {
+                    mHandler.post(() -> mCornerOverlay.onCommit(
+                            () -> launchTarget(Prefs.getCornerAssistant(this))));
+                } else if (line.equals("AX")) {
+                    mHandler.post(() -> mCornerOverlay.onCancel());
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            synchronized (mWriterLock) {
+                mDaemonWriter = null;
+            }
+            Prefs.daemonConnected = false;
+            Prefs.daemonMode = "disconnected";
+            mHandler.post(this::pushConfigAndFallback);
+            try { client.close(); } catch (Throwable ignored) {}
+        }
+    }
+}
