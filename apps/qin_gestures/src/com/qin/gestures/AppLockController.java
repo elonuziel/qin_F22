@@ -43,8 +43,8 @@ public final class AppLockController {
         mContext = context;
         mOverlay = new AppLockOverlay(context);
         mKm = context.getSystemService(KeyguardManager.class);
-        mProtected.addAll(Prefs.getProtectedPackages(context));
-        Prefs.updateProtectedPackagesCache(mProtected, !mProtected.isEmpty());
+        Prefs.updateLauncherProtectedPackagesCache(Prefs.getProtectedPackages(context));
+        reloadProtectedPackages();
     }
 
     public void destroy() {
@@ -52,13 +52,22 @@ public final class AppLockController {
         mOverlay.destroy();
     }
 
+    public void onConfigChanged() {
+        reloadProtectedPackages();
+    }
+
     public void onTrustListUpdated(Set<String> pkgs) {
+        Set<String> clean = new HashSet<>();
+        if (pkgs != null) clean.addAll(pkgs);
+        Prefs.saveProtectedPackages(mContext, clean);
+        Prefs.updateLauncherProtectedPackagesCache(clean);
+        reloadProtectedPackages();
+    }
+
+    private void reloadProtectedPackages() {
         mProtected.clear();
-        if (pkgs != null) {
-            mProtected.addAll(pkgs);
-        }
-        Prefs.saveProtectedPackages(mContext, mProtected);
-        Prefs.updateProtectedPackagesCache(mProtected, true);
+        mProtected.addAll(Prefs.getEffectiveProtectedPackages(mContext));
+        Prefs.updateProtectedPackagesCache(mProtected, Prefs.trustDbSynced);
         mUnlockedSessions.retainAll(mProtected);
         mLeftAtMs.keySet().retainAll(mProtected);
     }

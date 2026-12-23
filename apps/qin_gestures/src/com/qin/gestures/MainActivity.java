@@ -133,7 +133,7 @@ public final class MainActivity extends Activity {
         // Protected App Lock card
         LinearLayout lockCard = makeCard();
         lockCard.addView(makeSectionTitle("Protected App Lock"));
-        lockCard.addView(makeSwitch("Enforce Launcher3 protected apps", Prefs.isAppLockEnabled(this), (b, checked) -> {
+        lockCard.addView(makeSwitch("Enforce app lock", Prefs.isAppLockEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_APPLOCK_ENABLED, checked).apply();
             notifyConfigChanged();
         }));
@@ -141,8 +141,18 @@ public final class MainActivity extends Activity {
         mStatusProtected.setAlpha(0.8f);
         mStatusProtected.setPadding(0, dp(2), 0, dp(4));
         lockCard.addView(mStatusProtected);
+        lockCard.addView(makeButton("Choose protected apps…", v -> showProtectedAppsPicker()));
         mRelockPolicyBtn = makeButton("", v -> showRelockPolicyPicker());
         lockCard.addView(mRelockPolicyBtn);
+        lockCard.addView(makeSwitch("Also sync Launcher3 protected apps", Prefs.isAppLockSyncLauncher3(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_APPLOCK_SYNC_LAUNCHER3, checked).apply();
+            notifyConfigChanged();
+            refreshStatus();
+        }));
+        TextView lockTip = makeText("Tip: uncheck \"Protected\" in Launcher3 (keep Hidden if desired) for a single prompt everywhere.", 10, false);
+        lockTip.setAlpha(0.65f);
+        lockTip.setPadding(0, dp(2), 0, 0);
+        lockCard.addView(lockTip);
         root.addView(lockCard);
 
         // Multi-key long-press bindings card
@@ -621,6 +631,39 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private void showProtectedAppsPicker() {
+        final List<AssistantHelper.Choice> apps = AssistantHelper.queryLaunchableApps(this);
+        final java.util.Set<String> selected = new java.util.LinkedHashSet<>(Prefs.getManualProtectedPackages(this));
+        final String[] pkgs = new String[apps.size()];
+        final String[] labels = new String[apps.size()];
+        final boolean[] checked = new boolean[apps.size()];
+        for (int i = 0; i < apps.size(); i++) {
+            AssistantHelper.Choice c = apps.get(i);
+            String pkg = c.value.startsWith(Prefs.PREFIX_APP)
+                    ? c.value.substring(Prefs.PREFIX_APP.length()) : c.value;
+            pkgs[i] = pkg;
+            labels[i] = c.label;
+            checked[i] = selected.contains(pkg);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Protected apps")
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    if (isChecked) {
+                        selected.add(pkgs[which]);
+                    } else {
+                        selected.remove(pkgs[which]);
+                    }
+                })
+                .setPositiveButton("Save", (dialog, which) -> {
+                    Prefs.saveManualProtectedPackages(this, selected);
+                    Prefs.updateProtectedPackagesCache(Prefs.getEffectiveProtectedPackages(this), Prefs.trustDbSynced);
+                    notifyConfigChanged();
+                    refreshStatus();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void showRelockPolicyPicker() {
         final long[] values = {0L, 30_000L, 60_000L, 300_000L, -1L};
         String[] labels = new String[values.length];
@@ -673,13 +716,11 @@ public final class MainActivity extends Activity {
             if (km != null && !km.isDeviceSecure()) {
                 mStatusProtected.setText("Set a device PIN/lock screen to enable app lock.");
             } else {
-                java.util.Set<String> pkgs = Prefs.protectedPackages;
+                java.util.Set<String> pkgs = Prefs.getEffectiveProtectedPackages(this);
                 if (pkgs.isEmpty()) {
-                    mStatusProtected.setText(Prefs.trustDbSynced
-                            ? "Synced apps: none marked protected in Launcher3"
-                            : "Synced apps: waiting for root daemon…");
+                    mStatusProtected.setText("Locked apps: none selected");
                 } else {
-                    StringBuilder sb = new StringBuilder("Synced apps: ");
+                    StringBuilder sb = new StringBuilder("Locked apps: ");
                     int i = 0;
                     for (String pkg : pkgs) {
                         if (i++ > 0) sb.append(", ");

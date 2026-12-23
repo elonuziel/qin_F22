@@ -65,6 +65,8 @@ public final class Prefs {
     public static final String KEY_APPLOCK_ENABLED = "applock_enabled";
     public static final String KEY_APPLOCK_RELOCK_MS = "applock_relock_ms";
     public static final String KEY_APPLOCK_PROTECTED_JSON = "applock_protected_json";
+    public static final String KEY_APPLOCK_MANUAL_JSON = "applock_manual_json";
+    public static final String KEY_APPLOCK_SYNC_LAUNCHER3 = "applock_sync_launcher3";
 
     public static volatile boolean serviceRunning = false;
     public static volatile boolean daemonConnected = false;
@@ -73,6 +75,7 @@ public final class Prefs {
     public static volatile boolean detectingKey = false;
     public static volatile boolean trustDbSynced = false;
     public static volatile Set<String> protectedPackages = Collections.emptySet();
+    public static volatile Set<String> launcherProtectedPackages = Collections.emptySet();
 
     public static final class KeyBinding {
         public final int keyCode;
@@ -254,6 +257,33 @@ public final class Prefs {
         return get(ctx).getBoolean(KEY_APPLOCK_ENABLED, true);
     }
 
+    public static boolean isAppLockSyncLauncher3(Context ctx) {
+        return get(ctx).getBoolean(KEY_APPLOCK_SYNC_LAUNCHER3, false);
+    }
+
+    public static Set<String> getManualProtectedPackages(Context ctx) {
+        SharedPreferences sp = get(ctx);
+        if (!sp.contains(KEY_APPLOCK_MANUAL_JSON)) {
+            // One-time migration from v1.5 cached Launcher3 list
+            Set<String> migrated = getProtectedPackages(ctx);
+            saveManualProtectedPackages(ctx, migrated);
+            return migrated;
+        }
+        return readPkgSet(sp, KEY_APPLOCK_MANUAL_JSON);
+    }
+
+    public static void saveManualProtectedPackages(Context ctx, Set<String> pkgs) {
+        writePkgSet(get(ctx), KEY_APPLOCK_MANUAL_JSON, pkgs);
+    }
+
+    public static Set<String> getEffectiveProtectedPackages(Context ctx) {
+        Set<String> out = new LinkedHashSet<>(getManualProtectedPackages(ctx));
+        if (isAppLockSyncLauncher3(ctx)) {
+            out.addAll(launcherProtectedPackages);
+        }
+        return out;
+    }
+
     public static long getAppLockRelockMs(Context ctx) {
         return get(ctx).getLong(KEY_APPLOCK_RELOCK_MS, 0L);
     }
@@ -268,9 +298,17 @@ public final class Prefs {
     }
 
     public static Set<String> getProtectedPackages(Context ctx) {
+        return readPkgSet(get(ctx), KEY_APPLOCK_PROTECTED_JSON);
+    }
+
+    public static void saveProtectedPackages(Context ctx, Set<String> pkgs) {
+        writePkgSet(get(ctx), KEY_APPLOCK_PROTECTED_JSON, pkgs);
+    }
+
+    private static Set<String> readPkgSet(SharedPreferences sp, String key) {
         Set<String> set = new LinkedHashSet<>();
         try {
-            JSONArray arr = new JSONArray(get(ctx).getString(KEY_APPLOCK_PROTECTED_JSON, "[]"));
+            JSONArray arr = new JSONArray(sp.getString(key, "[]"));
             for (int i = 0; i < arr.length(); i++) {
                 String pkg = arr.optString(i, "").trim();
                 if (!pkg.isEmpty()) set.add(pkg);
@@ -279,14 +317,14 @@ public final class Prefs {
         return set;
     }
 
-    public static void saveProtectedPackages(Context ctx, Set<String> pkgs) {
+    private static void writePkgSet(SharedPreferences sp, String key, Set<String> pkgs) {
         JSONArray arr = new JSONArray();
         if (pkgs != null) {
             for (String p : pkgs) {
                 if (p != null && !p.trim().isEmpty()) arr.put(p.trim());
             }
         }
-        get(ctx).edit().putString(KEY_APPLOCK_PROTECTED_JSON, arr.toString()).apply();
+        sp.edit().putString(key, arr.toString()).apply();
     }
 
     public static void updateProtectedPackagesCache(Set<String> pkgs, boolean synced) {
@@ -294,6 +332,13 @@ public final class Prefs {
         if (pkgs != null) copy.addAll(pkgs);
         protectedPackages = Collections.unmodifiableSet(copy);
         if (synced) trustDbSynced = true;
+    }
+
+    public static void updateLauncherProtectedPackagesCache(Set<String> pkgs) {
+        Set<String> copy = new LinkedHashSet<>();
+        if (pkgs != null) copy.addAll(pkgs);
+        launcherProtectedPackages = Collections.unmodifiableSet(copy);
+        trustDbSynced = true;
     }
 
     public static Map<Integer, SpeedDialEntry> getSpeedDials(Context ctx) {

@@ -93,8 +93,11 @@ public final class QinGesturesService extends AccessibilityService {
                 if (mRotationController != null) mRotationController.preview();
             } else if (Prefs.ACTION_CONFIG_CHANGED.equals(action)) {
                 if (mRotationController != null) mRotationController.onConfigChanged();
+                if (mAppLockController != null) mAppLockController.onConfigChanged();
                 pushConfigAndFallback();
-                sendDaemonLine("TRUST_SYNC");
+                if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
+                    sendDaemonLine("TRUST_SYNC");
+                }
             } else if (Prefs.ACTION_LAUNCH_CORNER_ASSIST.equals(action)) {
                 launchTarget(Prefs.getCornerAssistant(QinGesturesService.this));
             } else if (Prefs.ACTION_LAUNCH_KEY_ASSIST.equals(action)) {
@@ -106,11 +109,15 @@ public final class QinGesturesService extends AccessibilityService {
                 updateEnvironment();
             } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                 updateEnvironment();
-                sendDaemonLine("TRUST_SYNC");
+                if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
+                    sendDaemonLine("TRUST_SYNC");
+                }
             } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
                 updateEnvironment();
                 if (mAppLockController != null) mAppLockController.onUserPresent();
-                sendDaemonLine("TRUST_SYNC");
+                if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
+                    sendDaemonLine("TRUST_SYNC");
+                }
                 sendDaemonLine("GET_TOP");
             }
         }
@@ -526,7 +533,9 @@ public final class QinGesturesService extends AccessibilityService {
                     Prefs.daemonMode = line.substring(6).trim();
                     mHandler.post(() -> {
                         pushConfigAndFallback();
-                        sendDaemonLine("TRUST_SYNC");
+                        if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
+                            sendDaemonLine("TRUST_SYNC");
+                        }
                     });
                 } else if (line.startsWith("TRUST ")) {
                     String csv = line.substring(6).trim();
