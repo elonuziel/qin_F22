@@ -269,3 +269,37 @@ After installing `qin_f22_gestures_rotate_edgeback_v1.0.zip` via `magisk --insta
   - `qin_edge_daemon` running, TCP `127.0.0.1:47621` `ESTABLISHED`, both `[Gesture Monitor] edge-swipe` and `[Gesture Monitor] swipe-up` active
   - Auto-migrated `Call / Phone → Gemini overlay` into `key_bindings_json`, keeping `corner_assistant=__gemini_overlay__` and `rotate_allow_180=true`
   - Verified BR corner swipe → `FloatyActivity` (`Ask Gemini`), center swipe-up → Home, right edge-back → Back, zero errors in `logcat`.
+
+---
+
+## v1.5 Update: OS-Wide Protected App Lock (Fixes Launcher3 Notification Bypass)
+
+### Problem confirmed on device
+- LineageOS/DumberOS Launcher3 stores its **Hidden & protected apps** list in `/data/data/com.android.launcher3/databases/trust_apps_db` (`-rw-rw---- u0_a182 u0_a182`), e.g. `1|com.facebook.aura|0|1` (`Muse`, `hidden=0`, `protected=1`).
+- Launcher3 exposes no `ContentProvider` for it and registers no hook in `system_server`, `SystemUI`, or `NotificationManager`.
+- `dumpsys activity intents` confirmed notification `PendingIntent`s launch `com.facebook.aura/.main.AuraMainActivity` directly, and `dumpsys usagestats` + SystemUI logs showed Muse resuming straight from notifications (`2026-12-23 23:13:41` and `23:18:12`) with zero `ConfirmLockPassword` / `TrustAppsActivity` prompt.
+
+### What v1.5 added (`versionCode=6`, `versionName=1.5`, Magisk module `v1.5` / `versionCode=105`)
+1. **Automatic root-daemon sync (`EdgeSwipeDaemon` v1.2):**
+   - Watches `trust_apps_db` (`-wal`/`-journal` too) via lightweight `lastModified()`/`length()` checks only while the screen is interactive and unlocked.
+   - Queries `SELECT pkgname FROM trust_apps WHERE protected=1;` using `/system/bin/sqlite3 -readonly`, validates package names (`^[a-zA-Z0-9._]+$`), and sends `TRUST <csv>` over `127.0.0.1:47621`.
+   - Also responds to `GET_TOP` (sent on `ACTION_USER_PRESENT`) with `TOP <pkg>` parsed from `dumpsys activity activities` so unlocking straight back into a protected app is also caught.
+2. **Synchronous shield + device-credential gate (`AppLockController` + `AppLockOverlay` + `AppLockActivity`):**
+   - On `TYPE_WINDOW_STATE_CHANGED` for any `protected=1` package outside an active unlocked session, `AppLockOverlay` immediately places a full-screen opaque `FLAG_SECURE` `TYPE_ACCESSIBILITY_OVERLAY` shield so no frame leaks.
+   - Launches non-exported `AppLockActivity` (`FLAG_SECURE`, `excludeFromRecents`, `noHistory`, `singleTop`, `taskAffinity="com.qin.gestures.applock"`, `LockTheme`) which presents Android's standard `BiometricPrompt` (`BIOMETRIC_STRONG | DEVICE_CREDENTIAL`).
+   - Uses a separate `Context.RECEIVER_NOT_EXPORTED` receiver in `QinGesturesService` for `ACTION_APPLOCK_RESULT` and `ACTION_APPLOCK_UI_READY` so other apps cannot spoof unlock results.
+   - Ignores transient packages (`android`, `com.qin.gestures`, `com.android.systemui`, `com.android.permissioncontroller`, IMEs/`tt9`) so in-app dialogs don't relock prematurely.
+   - Relock policy (`MainActivity → Protected App Lock`): **Immediately when leaving app** (default), `30 s`, `1 min`, `5 min`, or **Only on screen off**; screen off always clears unlocked sessions.
+3. **CI signing:**
+   - Uploaded `_local_cloud_backup/keys/debug.keystore` as encrypted GitHub Actions secrets (`QIN_GESTURES_KEYSTORE_B64`, `QIN_GESTURES_KEYSTORE_PASS`, `QIN_GESTURES_KEY_ALIAS`, `QIN_GESTURES_KEY_PASS`) so CI builds sign identically and upgrade in place without a local Android SDK.
+
+### Trade-offs & notes
+- Because Launcher3 keeps its own `protected=1` check when tapping the app icon from Home, launching Muse from Launcher3 may prompt twice (Launcher3, then `QinGestures`).
+- `com.facebook.aura` also logs its own built-in app lock (`AppLockRepository: onForeground: app lock disabled, nothing to do`), which can be used independently if desired.
+- This is userspace enforcement via `AccessibilityService` + root daemon (not a `system_server` hook), which is sufficient for notifications, deep links, share sheets, Recents, and unlock-resume without requiring LSPosed.
+
+### v1.5 Verification (CI run `51459045055`, commits `157cc3d` & `e9ee443`)
+- `QinGestures-v1.5.apk` SHA-256: `9a0749f482dd885df28c2915425c56d7cde82773ad43e1e5b1c32492b92a21ac`
+- `qin_f22_gestures_rotate_edgeback_v1.5.zip` SHA-256: `3b1d87b3c0979dea019ae068a813539110d90a4dc006f70dc3effb7621ca96f4`
+- `adb install -r` succeeded in place over `v1.4` (all existing settings preserved); APK and `module.prop` persisted to `/data/adb/modules/qin_gestures/`.
+- Verified live: `applock_protected_json=["com.facebook.aura"]`, `USE_BIOMETRIC: granted=true`, keyguard unlock into Muse → `BiometricPrompt`, direct `am start -n com.facebook.aura/.main.AuraMainActivity` → `BiometricPrompt` (`AppLockActivity` displayed in `+114ms`), PIN unlock → `AuraMainActivity` (no loop), leave to Home & reopen → `BiometricPrompt`, Back/Cancel → Home.

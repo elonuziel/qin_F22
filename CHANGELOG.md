@@ -4,6 +4,19 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-24 — `qin_gestures` v1.5 (OS-Wide Protected App Lock & CI Keystore Secrets)
+- **Root cause confirmed on device:** Muse (`com.facebook.aura`) was set as `protected=1, hidden=0` in `/data/data/com.android.launcher3/databases/trust_apps_db`, which is private to Launcher3 (`-rw-rw---- u0_a182`) with no OS-level hook or `ContentProvider`. `dumpsys usagestats` and SystemUI logs confirmed notification taps (`PendingIntent` → `com.facebook.aura/.main.AuraMainActivity`) bypassed the PIN prompt completely (e.g., `2026-12-23 23:13:41` and `23:18:12`).
+- **Implemented OS-wide enforcement in `qin_gestures` v1.5** (`versionCode=6`, Magisk module `v1.5` / `versionCode=105`, commits `157cc3d` & `e9ee443`):
+  - `EdgeSwipeDaemon` (`v1.2`) watches `trust_apps_db` metadata (only while interactive & unlocked), queries `protected=1` packages via `/system/bin/sqlite3 -readonly`, and pushes `TRUST <csv>` over loopback IPC (plus `GET_TOP` → `TOP <pkg>` on `ACTION_USER_PRESENT`).
+  - Added `AppLockController`, `AppLockOverlay` (synchronous opaque `FLAG_SECURE` `TYPE_ACCESSIBILITY_OVERLAY` shield to prevent 1-frame content leaks), and non-exported `AppLockActivity` (`BiometricPrompt` with `BIOMETRIC_STRONG | DEVICE_CREDENTIAL` and `USE_BIOMETRIC` permission).
+  - Registered a separate `RECEIVER_NOT_EXPORTED` broadcast receiver in `QinGesturesService` for `ACTION_APPLOCK_RESULT` / `ACTION_APPLOCK_UI_READY` so external apps cannot spoof unlock events.
+  - Added **Protected App Lock** card in `MainActivity` with enable toggle, synced-app status, and relock policy picker (`Immediately when leaving app` default, `30 s`, `1 min`, `5 min`, `Only on screen off`).
+- **Configured GitHub Actions signing secrets** (`QIN_GESTURES_KEYSTORE_B64`, `QIN_GESTURES_KEYSTORE_PASS`, `QIN_GESTURES_KEY_ALIAS`, `QIN_GESTURES_KEY_PASS`) from `_local_cloud_backup/keys/debug.keystore` so CI builds upgrade cleanly in place with zero local Android SDK.
+- **Verified live (CI run `51459045055`, 29s):**
+  - `adb install -r` upgraded in place over `v1.4` preserving all settings, bindings, and speed dials; synced `applock_protected_json=["com.facebook.aura"]`; persisted APK & `module.prop` to `/data/adb/modules/qin_gestures/`.
+  - Direct launch (`am start -n com.facebook.aura/.main.AuraMainActivity`), keyguard unlock straight into Muse, and leave-to-Home → reopen all triggered `AppLockActivity` + `BiometricPrompt`; PIN unlocked cleanly with no loop; Back/Cancel returned to Home.
+  - SHA-256: `QinGestures-v1.5.apk` (`9a0749f482dd885df28c2915425c56d7cde82773ad43e1e5b1c32492b92a21ac`), `qin_f22_gestures_rotate_edgeback_v1.5.zip` (`3b1d87b3c0979dea019ae068a813539110d90a4dc006f70dc3effb7621ca96f4`).
+
 ## 2026-12-23 — Battery Drain Round 3 & `enable_doze` `v1.1`
 - Audited live `dumpsys batterystats` (`29h 18m` on battery): screen-off average held at **`~0.89%/hr`** (`0.36–0.43%/hr` quiet overnight, `94.8%` Deep Doze, `16.6%` screen-off awake, cycle count `2`). Confirmed `hide_broken_sensors` (`11/11` running), `enable_doze`, and `qin_gestures` (`35.6s` CPU over `29h`, zero sensor leaks) are healthy.
 - Caught `mobile_data_always_on` had reverted to `1` (`pkg:com.android.settings`, `default:1`), keeping `ccmni0` cellular data active alongside Wi-Fi. Reset to `0` (`ccmni0` disconnected, IMS/VoLTE intact).

@@ -19,7 +19,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 ├── apps/
 │   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
 ├── magisk_modules/
-│   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.4)
+│   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.5)
 │   ├── enable_doze/                   # Magisk whiteout hiding TrebleDisableAutoPowerModes.apk + boot guard (v1.1)
 │   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
 │   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
@@ -75,16 +75,17 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - Removed DumberOS's `-18 dB` software attenuation (`/metadata/phh/disable_tel_earpiece`) and raised `SpeechVol_AudioParam.xml` speaker top step from `-4 dB` to `0 dB` (`+22 dB` total vs stock DumberOS!).
 - **Gotcha:** Unlock user 0 once after reboot before tapping **Record** (Android CE storage requirement).
 
-### 2. Tilt-to-Rotate Button, Edge-Back Gestures, Assistant Triggers & Speed Dial (`v1.4`)
+### 2. Tilt-to-Rotate Button, Edge-Back Gestures, Assistant Triggers, Speed Dial & Protected App Lock (`v1.5`)
 - **Full write-up:** [docs/02-rotation-and-edge-back.md](docs/02-rotation-and-edge-back.md)
 - **Source & Module:** `apps/qin_gestures/` + `magisk_modules/qin_gestures/`
-- **Root cause:** DumberOS's `SystemUI.apk` compiles `NavigationBarControllerImpl.createNavigationBar(...)` to a no-op stub, which kills **both** the floating rotate button **and** SystemUI's `EdgeBackGestureHandler` (and prevents Launcher3 corner-assistant gestures).
-- **Solution:** A lightweight (~57 KB) pure-Java accessibility app + root `app_process` `[Gesture Monitor] edge-swipe` spy daemon providing:
+- **Root cause:** DumberOS's `SystemUI.apk` compiles `NavigationBarControllerImpl.createNavigationBar(...)` to a no-op stub, which kills **both** the floating rotate button **and** SystemUI's `EdgeBackGestureHandler` (and prevents Launcher3 corner-assistant gestures). Additionally, Launcher3's **Hidden & protected apps** lock only runs inside Launcher3's UI, so notifications, deep links, share intents, Recents, and direct unlocks bypass it.
+- **Solution:** A lightweight pure-Java accessibility app + root `app_process` `[Gesture Monitor] edge-swipe` spy daemon providing:
   - Bottom-left animated tilt-to-rotate suggestion button (works without a software navbar).
   - Zero-interference left/right edge-back swipe (vertical scrolling & taps pass through).
   - Bottom-corner diagonal swipe → Assistant (tuned to win over Launcher3's `swipe-up`, default `Gemini overlay`).
   - Multi-button keypad long-press bindings (apps, assistants, contacts, numbers; short presses replay cleanly).
   - Number-key `0–9` speed dial (Home screen only by default, or everywhere except Dialer).
+  - OS-wide enforcement for Launcher3's `trust_apps_db` (`protected=1`) apps via `BiometricPrompt` + synchronous `TYPE_ACCESSIBILITY_OVERLAY` shield (`AppLockController` / `AppLockActivity` / `AppLockOverlay`), with configurable relock policy.
 
 ### 3. Standby Battery Drain Optimization (2.16%/hr → 0.87%/hr screen-off)
 - **Full write-up:** [docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md)
@@ -109,10 +110,10 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 ### `qin_gestures` (100% from source — zero secrets needed)
 - Every push to `main` touching `apps/qin_gestures/` or `magisk_modules/qin_gestures/` builds `QinGestures.apk` and `qin_f22_gestures_rotate_edgeback_<ver>.zip` automatically via [`.github/workflows/build-qin-gestures.yml`](.github/workflows/build-qin-gestures.yml).
 - Pushing a tag like `gestures-v1.5` publishes a **GitHub Release** with the zip, APK, and `SHA256SUMS.txt`.
-- **Optional (recommended for seamless upgrades):** add your keystore from `_local_cloud_backup/keys/debug.keystore` as repository secrets:
+- **Signing keystore secrets (configured for seamless upgrades):** the repo stores `_local_cloud_backup/keys/debug.keystore` as encrypted GitHub Actions secrets:
   - `QIN_GESTURES_KEYSTORE_B64` (base64 of the keystore file)
   - `QIN_GESTURES_KEYSTORE_PASS`, `QIN_GESTURES_KEY_ALIAS`, `QIN_GESTURES_KEY_PASS`
-  *(If unset, CI generates a fresh debug keystore for each run.)*
+  *(If unset on a fork, CI falls back to an ephemeral debug keystore per run.)*
 
 ### `enable_doze` (zero secrets needed)
 - Every push to `main` touching `magisk_modules/enable_doze/` validates scripts and packages `qin_f22_enable_doze_<ver>.zip` via [`.github/workflows/build-enable-doze.yml`](.github/workflows/build-enable-doze.yml).
