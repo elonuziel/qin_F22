@@ -32,10 +32,13 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 public final class QinGesturesService extends AccessibilityService {
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private RotationButtonController mRotationController;
+    private AppLockController mAppLockController;
     private EdgeBackOverlay mEdgeOverlay;
     private CornerAssistOverlay mCornerOverlay;
     private EdgeBackFallbackStrips mFallbackStrips;
@@ -91,16 +94,40 @@ public final class QinGesturesService extends AccessibilityService {
             } else if (Prefs.ACTION_CONFIG_CHANGED.equals(action)) {
                 if (mRotationController != null) mRotationController.onConfigChanged();
                 pushConfigAndFallback();
+                sendDaemonLine("TRUST_SYNC");
             } else if (Prefs.ACTION_LAUNCH_CORNER_ASSIST.equals(action)) {
                 launchTarget(Prefs.getCornerAssistant(QinGesturesService.this));
             } else if (Prefs.ACTION_LAUNCH_KEY_ASSIST.equals(action)) {
                 launchTarget(Prefs.getKeyAssistant(QinGesturesService.this));
             } else if (Prefs.ACTION_DETECT_KEY.equals(action)) {
                 Prefs.detectingKey = true;
-            } else if (Intent.ACTION_SCREEN_OFF.equals(action)
-                    || Intent.ACTION_SCREEN_ON.equals(action)
-                    || Intent.ACTION_USER_PRESENT.equals(action)) {
+            } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                if (mAppLockController != null) mAppLockController.onScreenOff();
                 updateEnvironment();
+            } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                updateEnvironment();
+                sendDaemonLine("TRUST_SYNC");
+            } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
+                updateEnvironment();
+                if (mAppLockController != null) mAppLockController.onUserPresent();
+                sendDaemonLine("TRUST_SYNC");
+                sendDaemonLine("GET_TOP");
+            }
+        }
+    };
+
+    private final BroadcastReceiver mInternalReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || intent.getAction() == null || mAppLockController == null) return;
+            String action = intent.getAction();
+            String pkg = intent.getStringExtra(Prefs.EXTRA_PACKAGE);
+            if (Prefs.ACTION_APPLOCK_UI_READY.equals(action)) {
+                mAppLockController.onUiReady(pkg);
+            } else if (Prefs.ACTION_APPLOCK_RESULT.equals(action)) {
+                boolean unlocked = intent.getBooleanExtra(Prefs.EXTRA_UNLOCKED, false);
+                boolean goHome = intent.getBooleanExtra(Prefs.EXTRA_GO_HOME, false);
+                mAppLockController.onAuthResult(pkg, unlocked, goHome);
             }
         }
     };
@@ -138,6 +165,8 @@ public final class QinGesturesService extends AccessibilityService {
         mRotationController = new RotationButtonController(this);
         mRotationController.start();
 
+        mAppLockController = new AppLockController(this);
+
         mEdgeOverlay = new EdgeBackOverlay(this);
         mCornerOverlay = new CornerAssistOverlay(this);
         mFallbackStrips = new EdgeBackFallbackStrips(this, mEdgeOverlay);
@@ -152,6 +181,11 @@ public final class QinGesturesService extends AccessibilityService {
         f.addAction(Prefs.ACTION_LAUNCH_KEY_ASSIST);
         f.addAction(Prefs.ACTION_DETECT_KEY);
         registerReceiver(mReceiver, f, Context.RECEIVER_EXPORTED);
+
+        IntentFilter internalFilter = new IntentFilter();
+        internalFilter.addAction(Prefs.ACTION_APPLOCK_RESULT);
+        internalFilter.addAction(Prefs.ACTION_APPLOCK_UI_READY);
+        registerReceiver(mInternalReceiver, internalFilter, Context.RECEIVER_NOT_EXPORTED);
 
         mCr.registerContentObserver(Settings.Secure.getUriFor("navigation_mode"), false, mSecureObserver);
         mCr.registerContentObserver(Settings.Secure.getUriFor("back_gesture_inset_scale_left"), false, mSecureObserver);
@@ -188,6 +222,9 @@ public final class QinGesturesService extends AccessibilityService {
             return;
         }
         mForegroundPackage = pkg;
+        if (mAppLockController != null) {
+            mAppLockController.onForegroundPackage(pkg);
+        }
     }
 
     @Override
@@ -354,9 +391,11 @@ public final class QinGesturesService extends AccessibilityService {
             try { mServerSocket.close(); } catch (Throwable ignored) {}
         }
         try { unregisterReceiver(mReceiver); } catch (Throwable ignored) {}
+        try { unregisterReceiver(mInternalReceiver); } catch (Throwable ignored) {}
         try { mCr.unregisterContentObserver(mSecureObserver); } catch (Throwable ignored) {}
         try { mDm.unregisterDisplayListener(mDisplayListener); } catch (Throwable ignored) {}
         if (mRotationController != null) mRotationController.stop();
+        if (mAppLockController != null) mAppLockController.destroy();
         if (mFallbackStrips != null) mFallbackStrips.detach();
         if (mEdgeOverlay != null) mEdgeOverlay.destroy();
         if (mCornerOverlay != null) mCornerOverlay.destroy();
@@ -485,7 +524,33 @@ public final class QinGesturesService extends AccessibilityService {
                 Prefs.daemonLastHeartbeatMs = System.currentTimeMillis();
                 if (line.startsWith("HELLO ")) {
                     Prefs.daemonMode = line.substring(6).trim();
-                    mHandler.post(this::pushConfigAndFallback);
+                    mHandler.post(() -> {
+                        pushConfigAndFallback();
+                        sendDaemonLine("TRUST_SYNC");
+                    });
+                } else if (line.startsWith("TRUST ")) {
+                    String csv = line.substring(6).trim();
+                    final Set<String> pkgs = new LinkedHashSet<>();
+                    if (!csv.isEmpty()) {
+                        for (String part : csv.split(",")) {
+                            String p = part.trim();
+                            if (!p.isEmpty()) pkgs.add(p);
+                        }
+                    }
+                    mHandler.post(() -> {
+                        if (mAppLockController != null) {
+                            mAppLockController.onTrustListUpdated(pkgs);
+                        }
+                    });
+                } else if (line.startsWith("TOP ")) {
+                    final String topPkg = line.substring(4).trim();
+                    mHandler.post(() -> {
+                        boolean interactive = (mPm == null) || mPm.isInteractive();
+                        boolean unlocked = (mKm == null) || !mKm.isKeyguardLocked();
+                        if (interactive && unlocked && mAppLockController != null) {
+                            mAppLockController.onTopPackageFromDaemon(topPkg);
+                        }
+                    });
                 } else if (line.equals("PING")) {
                     // Heartbeat ok
                 } else if (line.startsWith("D ")) {

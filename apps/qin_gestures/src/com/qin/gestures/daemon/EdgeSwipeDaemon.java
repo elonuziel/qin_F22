@@ -13,13 +13,18 @@ import android.view.MotionEvent;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.File;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Root app_process helper that registers a real AOSP spy InputMonitor
@@ -31,6 +36,13 @@ import java.util.Locale;
  */
 public final class EdgeSwipeDaemon {
     private static final int PORT = 47621;
+    private static final String TRUST_DB_PATH = "/data/data/com.android.launcher3/databases/trust_apps_db";
+    private static final Pattern PKG_PATTERN = Pattern.compile("^[a-zA-Z0-9._]+$");
+    private static final Pattern TOP_ACT_PATTERN = Pattern.compile(
+            "(?:topResumedActivity|mResumedActivity|ResumedActivity|mFocusedApp)=ActivityRecord\\{[^}]*\\bu0\\s+([a-zA-Z0-9._]+)/");
+
+    private static volatile String sLastTrustSig = "";
+    private static final Object sTrustLock = new Object();
 
     private static volatile boolean sEdgeEnabled = true;
     private static volatile int sEdgeLeftPx = 48;
@@ -57,7 +69,7 @@ public final class EdgeSwipeDaemon {
     private EdgeSwipeDaemon() {}
 
     public static void main(String[] args) {
-        System.out.println("EdgeSwipeDaemon v1.1 starting (uid=" + android.os.Process.myUid() + ")");
+        System.out.println("EdgeSwipeDaemon v1.2 starting (uid=" + android.os.Process.myUid() + ")");
         if (Looper.myLooper() == null) {
             Looper.prepareMainLooper();
         }
@@ -90,6 +102,9 @@ public final class EdgeSwipeDaemon {
             @Override
             public void run() {
                 sendLine("PING");
+                if (sInteractive && sUnlocked && sWriter != null) {
+                    new Thread(() -> syncTrustDbIfChanged(false), "QinTrustWatch").start();
+                }
                 h.postDelayed(this, 5000);
             }
         }, 5000);
@@ -123,6 +138,10 @@ public final class EdgeSwipeDaemon {
                         parseConfigLine(line);
                     } else if (line.startsWith("KEY ")) {
                         handleInjectKey(line.substring(4).trim());
+                    } else if (line.equals("TRUST_SYNC")) {
+                        new Thread(() -> syncTrustDbIfChanged(true), "QinTrustSync").start();
+                    } else if (line.equals("GET_TOP")) {
+                        new Thread(EdgeSwipeDaemon::sendTopPackage, "QinTopCheck").start();
                     }
                 }
             } catch (Throwable ignored) {
@@ -178,6 +197,96 @@ public final class EdgeSwipeDaemon {
             }
             Runtime.getRuntime().exec(new String[]{"input", "keyevent", String.valueOf(keyCode)});
         } catch (Throwable ignored) {}
+    }
+
+    private static void syncTrustDbIfChanged(boolean force) {
+        synchronized (sTrustLock) {
+            File db = new File(TRUST_DB_PATH);
+            File wal = new File(TRUST_DB_PATH + "-wal");
+            File jrn = new File(TRUST_DB_PATH + "-journal");
+            String sig = db.exists() + ":" + db.lastModified() + ":" + db.length()
+                    + "|" + wal.exists() + ":" + wal.lastModified() + ":" + wal.length()
+                    + "|" + jrn.exists() + ":" + jrn.lastModified() + ":" + jrn.length();
+            if (!force && sig.equals(sLastTrustSig)) {
+                return;
+            }
+            if (!db.exists()) {
+                return;
+            }
+            List<String> pkgs = queryProtectedPackagesFromDb();
+            if (pkgs == null) {
+                return;
+            }
+            sLastTrustSig = sig;
+            StringBuilder sb = new StringBuilder("TRUST ");
+            for (int i = 0; i < pkgs.size(); i++) {
+                if (i > 0) sb.append(',');
+                sb.append(pkgs.get(i));
+            }
+            sendLine(sb.toString());
+        }
+    }
+
+    private static List<String> queryProtectedPackagesFromDb() {
+        Process p = null;
+        try {
+            p = new ProcessBuilder(
+                    "/system/bin/sqlite3", "-readonly", TRUST_DB_PATH,
+                    "SELECT pkgname FROM trust_apps WHERE protected=1;")
+                    .redirectErrorStream(false)
+                    .start();
+            List<String> out = new ArrayList<>();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    String pkg = line.trim();
+                    if (!pkg.isEmpty() && PKG_PATTERN.matcher(pkg).matches()) {
+                        out.add(pkg);
+                    }
+                }
+            }
+            int rc = p.waitFor();
+            return rc == 0 ? out : null;
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (p != null) {
+                try { p.destroy(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static void sendTopPackage() {
+        Process p = null;
+        try {
+            p = new ProcessBuilder("dumpsys", "activity", "activities")
+                    .redirectErrorStream(false)
+                    .start();
+            String found = "";
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    Matcher m = TOP_ACT_PATTERN.matcher(line);
+                    if (m.find()) {
+                        found = m.group(1);
+                        if (line.contains("topResumedActivity") || line.contains("mResumedActivity")) {
+                            break;
+                        }
+                    }
+                }
+            }
+            p.waitFor();
+            if (!found.isEmpty()) {
+                sendLine("TOP " + found);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (p != null) {
+                try { p.destroy(); } catch (Throwable ignored) {}
+            }
+        }
     }
 
     static void sendLine(String msg) {

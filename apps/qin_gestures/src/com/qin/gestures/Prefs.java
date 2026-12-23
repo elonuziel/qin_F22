@@ -8,9 +8,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class Prefs {
     public static final String NAME = "qin_gestures_prefs";
@@ -20,7 +23,13 @@ public final class Prefs {
     public static final String ACTION_LAUNCH_KEY_ASSIST = "com.qin.gestures.ACTION_LAUNCH_KEY_ASSIST";
     public static final String ACTION_DETECT_KEY = "com.qin.gestures.ACTION_DETECT_KEY";
     public static final String ACTION_KEY_DETECTED = "com.qin.gestures.ACTION_KEY_DETECTED";
+    public static final String ACTION_APPLOCK_RESULT = "com.qin.gestures.ACTION_APPLOCK_RESULT";
+    public static final String ACTION_APPLOCK_UI_READY = "com.qin.gestures.ACTION_APPLOCK_UI_READY";
     public static final String EXTRA_KEY_CODE = "key_code";
+    public static final String EXTRA_PACKAGE = "package";
+    public static final String EXTRA_APP_LABEL = "app_label";
+    public static final String EXTRA_UNLOCKED = "unlocked";
+    public static final String EXTRA_GO_HOME = "go_home";
     public static final int DAEMON_PORT = 47621;
 
     public static final String ASSIST_DEFAULT = "__default__";
@@ -53,11 +62,17 @@ public final class Prefs {
     public static final String KEY_SPEED_DIAL_DIRECT_CALL = "speed_dial_direct_call";
     public static final String KEY_SPEED_DIAL_JSON = "speed_dial_json";
 
+    public static final String KEY_APPLOCK_ENABLED = "applock_enabled";
+    public static final String KEY_APPLOCK_RELOCK_MS = "applock_relock_ms";
+    public static final String KEY_APPLOCK_PROTECTED_JSON = "applock_protected_json";
+
     public static volatile boolean serviceRunning = false;
     public static volatile boolean daemonConnected = false;
     public static volatile String daemonMode = "disconnected";
     public static volatile long daemonLastHeartbeatMs = 0L;
     public static volatile boolean detectingKey = false;
+    public static volatile boolean trustDbSynced = false;
+    public static volatile Set<String> protectedPackages = Collections.emptySet();
 
     public static final class KeyBinding {
         public final int keyCode;
@@ -233,6 +248,52 @@ public final class Prefs {
 
     public static boolean isSpeedDialDirectCall(Context ctx) {
         return get(ctx).getBoolean(KEY_SPEED_DIAL_DIRECT_CALL, true);
+    }
+
+    public static boolean isAppLockEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_APPLOCK_ENABLED, true);
+    }
+
+    public static long getAppLockRelockMs(Context ctx) {
+        return get(ctx).getLong(KEY_APPLOCK_RELOCK_MS, 0L);
+    }
+
+    public static String getRelockLabel(long ms) {
+        if (ms < 0L) return "Only on screen off";
+        if (ms == 0L) return "Immediately when leaving app";
+        if (ms == 30_000L) return "After 30 seconds away";
+        if (ms == 60_000L) return "After 1 minute away";
+        if (ms == 300_000L) return "After 5 minutes away";
+        return (ms / 1000L) + " s away";
+    }
+
+    public static Set<String> getProtectedPackages(Context ctx) {
+        Set<String> set = new LinkedHashSet<>();
+        try {
+            JSONArray arr = new JSONArray(get(ctx).getString(KEY_APPLOCK_PROTECTED_JSON, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                String pkg = arr.optString(i, "").trim();
+                if (!pkg.isEmpty()) set.add(pkg);
+            }
+        } catch (Throwable ignored) {}
+        return set;
+    }
+
+    public static void saveProtectedPackages(Context ctx, Set<String> pkgs) {
+        JSONArray arr = new JSONArray();
+        if (pkgs != null) {
+            for (String p : pkgs) {
+                if (p != null && !p.trim().isEmpty()) arr.put(p.trim());
+            }
+        }
+        get(ctx).edit().putString(KEY_APPLOCK_PROTECTED_JSON, arr.toString()).apply();
+    }
+
+    public static void updateProtectedPackagesCache(Set<String> pkgs, boolean synced) {
+        Set<String> copy = new LinkedHashSet<>();
+        if (pkgs != null) copy.addAll(pkgs);
+        protectedPackages = Collections.unmodifiableSet(copy);
+        if (synced) trustDbSynced = true;
     }
 
     public static Map<Integer, SpeedDialEntry> getSpeedDials(Context ctx) {

@@ -3,6 +3,7 @@ package com.qin.gestures;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -41,6 +42,8 @@ public final class MainActivity extends Activity {
     private TextView mStatusService;
     private TextView mStatusWrite;
     private TextView mStatusDaemon;
+    private TextView mStatusProtected;
+    private Button mRelockPolicyBtn;
     private TextView mTimeoutLabel;
     private TextView mEdgeWidthLabel;
     private TextView mCornerSizeLabel;
@@ -126,6 +129,21 @@ public final class MainActivity extends Activity {
         btnRow.addView(writeBtn, bLp2);
         statusCard.addView(btnRow);
         root.addView(statusCard);
+
+        // Protected App Lock card
+        LinearLayout lockCard = makeCard();
+        lockCard.addView(makeSectionTitle("Protected App Lock"));
+        lockCard.addView(makeSwitch("Enforce Launcher3 protected apps", Prefs.isAppLockEnabled(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_APPLOCK_ENABLED, checked).apply();
+            notifyConfigChanged();
+        }));
+        mStatusProtected = makeText("", 11, false);
+        mStatusProtected.setAlpha(0.8f);
+        mStatusProtected.setPadding(0, dp(2), 0, dp(4));
+        lockCard.addView(mStatusProtected);
+        mRelockPolicyBtn = makeButton("", v -> showRelockPolicyPicker());
+        lockCard.addView(mRelockPolicyBtn);
+        root.addView(lockCard);
 
         // Multi-key long-press bindings card
         LinearLayout bindCard = makeCard();
@@ -603,7 +621,30 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private void showRelockPolicyPicker() {
+        final long[] values = {0L, 30_000L, 60_000L, 300_000L, -1L};
+        String[] labels = new String[values.length];
+        long current = Prefs.getAppLockRelockMs(this);
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) {
+            labels[i] = Prefs.getRelockLabel(values[i]);
+            if (values[i] == current) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Relock policy")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.get(this).edit().putLong(Prefs.KEY_APPLOCK_RELOCK_MS, values[which]).apply();
+                    updateLabels();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void updateLabels() {
+        if (mRelockPolicyBtn != null) {
+            mRelockPolicyBtn.setText("Relock: " + Prefs.getRelockLabel(Prefs.getAppLockRelockMs(this)));
+        }
         if (mCornerAssistBtn != null) {
             mCornerAssistBtn.setText("Assistant: " + AssistantHelper.getDisplayLabel(this, Prefs.getCornerAssistant(this)));
         }
@@ -627,6 +668,27 @@ public final class MainActivity extends Activity {
         mStatusService.setText("Service: " + (svc ? "Active" : "Disabled"));
         mStatusWrite.setText("Modify settings: " + (canWrite ? "Granted" : "Missing"));
         mStatusDaemon.setText("Edge monitor: " + (daemon ? ("Active (" + Prefs.daemonMode + ")") : "Not connected"));
+        if (mStatusProtected != null) {
+            KeyguardManager km = getSystemService(KeyguardManager.class);
+            if (km != null && !km.isDeviceSecure()) {
+                mStatusProtected.setText("Set a device PIN/lock screen to enable app lock.");
+            } else {
+                java.util.Set<String> pkgs = Prefs.protectedPackages;
+                if (pkgs.isEmpty()) {
+                    mStatusProtected.setText(Prefs.trustDbSynced
+                            ? "Synced apps: none marked protected in Launcher3"
+                            : "Synced apps: waiting for root daemon…");
+                } else {
+                    StringBuilder sb = new StringBuilder("Synced apps: ");
+                    int i = 0;
+                    for (String pkg : pkgs) {
+                        if (i++ > 0) sb.append(", ");
+                        sb.append(AssistantHelper.getDisplayLabel(this, Prefs.PREFIX_APP + pkg));
+                    }
+                    mStatusProtected.setText(sb.toString());
+                }
+            }
+        }
     }
 
     private void notifyConfigChanged() {
