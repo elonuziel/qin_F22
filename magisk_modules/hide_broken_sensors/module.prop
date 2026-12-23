@@ -1,0 +1,6 @@
+id=hide_broken_sensors
+name=Qin F22 Hide Broken Fusion Sensors
+version=v1.0
+versionCode=100
+author=local
+description=For Qin F22 Pro (DumberOS 21 / Android 14 arm64): patches sensors.mt6768.so in-place (SHA-256 verified) to hide the 6 broken gyro/mag-dependent ApFusion virtual sensors (ORIENTATION, GRAVITY, LINEARACCEL, ROTATION_VECTOR, GAME_ROTATION_VECTOR, GEOMAGNETIC_ROTATION_VECTOR) so apps stop seeing dead zero-valued sensors.

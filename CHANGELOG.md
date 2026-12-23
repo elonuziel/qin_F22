@@ -4,6 +4,12 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-23 — `hide_broken_sensors` Magisk Module (`v1.0`)
+- Diagnosed permanently zero **Linear accelerometer** in Arduino Science Journal: the Qin F22 Pro lacks a physical gyroscope and magnetometer (`/dev/sensorlist` reports `sc7a20`, `virtual_gyro`, `NULL`, `stk3338_l`, `stk3338_p`, `NULL`, `NULL`), while `sensors.mt6768.so` still advertised 6 dependent `ApFusion` virtual sensors that failed with `SensorManager: handle: 1 not found` and emitted constant zeros.
+- Added `scripts/patch_sensors.py` and `magisk_modules/hide_broken_sensors/` (`v1.0`) — SHA-256-verified in-place patcher replacing 6 `cmp x8, x9` instructions (`1f0109eb`) before `push_back()` in `SensorList::initSensorList()` with unconditional branches to skip `ORIENTATION`, `GRAVITY`, `LINEARACCEL`, `ROTATION_VECTOR`, `GAME_ROTATION_VECTOR`, and `GEOMAGNETIC_ROTATION_VECTOR` (zero vendor binaries redistributed).
+- Added `.github/workflows/build-hide-broken-sensors.yml` (`sensors-v*` tags), `-Target sensors` in `scripts/build-local.ps1`, and full write-up in `docs/05-hide-broken-sensors.md`.
+- Verified cold-boot on device: `Total 11 h/w sensors, 11 running`, `sensors.mt6768.so` SHA-256 `64baaaa8...` bind-mounted with `u:object_r:vendor_file:s0`, `ACCELEROMETER`/`LIGHT`/`PROXIMITY`/`DEVICE_ORIENTATION` healthy, `qin_gestures` active, zero `ApFusion` errors.
+
 ## 2026-12-22 — `enable_doze` Magisk Module (`v1.0`) & Public Release Setup
 - Packaged the `enable_doze` Magisk whiteout module under `magisk_modules/enable_doze/` (creates the `c 0,0` whiteout node for `TrebleDisableAutoPowerModes.apk` during install via `customize.sh`, clears stale resource cache).
 - Added `.github/workflows/build-enable-doze.yml` (publishes `qin_f22_enable_doze_<ver>.zip` on `doze-v*` tags) and added `-Target doze` to `scripts/build-local.ps1`.

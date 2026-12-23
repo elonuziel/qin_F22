@@ -157,7 +157,25 @@ Details: [03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](03-battery-drain/BATTERY_DR
 
 ---
 
-## Step 5 (Optional) — OpenWrt Router Wi-Fi Tuning
+## Step 5 — Hide Broken Virtual Fusion Sensors (`hide_broken_sensors` v1.0)
+
+- **Why:** The Qin F22 Pro has no physical gyroscope or magnetometer (`/dev/sensorlist`: `virtual_gyro`, `NULL`), yet `sensors.mt6768.so` still advertises 6 dependent `ApFusion` virtual sensors (`ORIENTATION`, `GRAVITY`, `LINEARACCEL`, `ROTATION_VECTOR`, `GAME_ROTATION_VECTOR`, `GEOMAGNETIC_ROTATION_VECTOR`) that fail with `handle: 1 not found` and always emit `0`.
+- **How to install:**
+  1. Download `qin_f22_hide_broken_sensors_v1.0.zip` from **GitHub → Releases** (tag `sensors-v1.0`) — or build it locally with `powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Target sensors`.
+  2. Open **Magisk → Modules → Install from storage** and select the zip. (`customize.sh` patches your device's own `sensors.mt6768.so` in-place after verifying its exact stock SHA-256.)
+  3. Reboot.
+- **Verify:**
+  ```sh
+  adb shell su -c "dumpsys sensorservice | head -n 30"
+  ```
+  Expect `Total 11 h/w sensors, 11 running` with none of the 6 broken fusion sensors listed, and `ACCELEROMETER`, `LIGHT`, `PROXIMITY`, and `DEVICE_ORIENTATION` working normally.
+- **Rollback:** Disable/remove `hide_broken_sensors` in Magisk and reboot.
+
+Details: [05-hide-broken-sensors.md](05-hide-broken-sensors.md).
+
+---
+
+## Step 6 (Optional) — OpenWrt Router Wi-Fi Tuning
 
 - **Why:** Reduces Wi-Fi standby wakeups (`WLAN timeout` / `SPM:122 wlan0`) on battery-powered Android phones connected to your home AP.
 - **How (on OpenWrt via SSH):**

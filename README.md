@@ -14,15 +14,18 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 ├── .github/workflows/
 │   ├── build-qin-gestures.yml         # Builds QinGestures.apk + Magisk zip from source on GH Actions
 │   ├── build-enable-doze.yml          # Packages enable_doze Magisk zip on GH Actions
+│   ├── build-hide-broken-sensors.yml  # Validates & packages hide_broken_sensors Magisk zip on GH Actions
 │   └── build-dialer-module.yml        # Verifies, patches & zips los_dialer_messaging on GH Actions
 ├── apps/
 │   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
 ├── magisk_modules/
 │   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.4)
 │   ├── enable_doze/                   # Magisk whiteout hiding TrebleDisableAutoPowerModes.apk (v1.0)
+│   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
 │   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
 ├── scripts/
 │   ├── patch_audiopolicy.py           # SHA-256-verified 3-byte patcher for libaudiopolicymanagerdefault.so
+│   ├── patch_sensors.py               # SHA-256-verified 6-branch patcher for sensors.mt6768.so
 │   └── build-local.ps1                # Local Windows builder/packager (POSIX zip paths)
 ├── docs/
 │   ├── 00-install-guide.md            # Start here: step-by-step install, why, verify & rollback
@@ -34,6 +37,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   │   ├── rollback.sh
 │   │   └── snapshots/
 │   ├── 04-flashing-and-backups.md
+│   ├── 05-hide-broken-sensors.md
 │   └── backup-manifest.md             # Exact inventory & SHA-256 checksums for cloud backup
 └── _local_cloud_backup/               # (gitignored) Private/large backups ready for cloud storage
 ```
@@ -88,7 +92,13 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 - **Rollback script:** [docs/03-battery-drain/rollback.sh](docs/03-battery-drain/rollback.sh)
 - **Key fix:** `TrebleDisableAutoPowerModes.apk` completely disabled Doze and App Standby on DumberOS. Hiding it with a Magisk `c 0,0` whiteout node (`enable_doze`), compiling WhatsApp (`speed-profile`), trimming Doze whitelists, disabling always-on radio scans, and tuning OpenWrt DTIM/RA intervals cut overnight screen-off drain by ~60%.
 
-### 4. Flashing & Local Backups
+### 4. Broken Virtual Fusion Sensors (`hide_broken_sensors` `v1.0`)
+- **Full write-up:** [docs/05-hide-broken-sensors.md](docs/05-hide-broken-sensors.md)
+- **Module & patcher:** `magisk_modules/hide_broken_sensors/` + `scripts/patch_sensors.py`
+- **Root cause:** The Qin F22 Pro has no physical gyroscope or magnetometer (`/dev/sensorlist` reports `virtual_gyro` and `NULL`), yet `sensors.mt6768.so` still advertises 6 dependent `ApFusion` sensors (`ORIENTATION`, `GRAVITY`, `LINEARACCEL`, `ROTATION_VECTOR`, `GAME_ROTATION_VECTOR`, `GEOMAGNETIC_ROTATION_VECTOR`) that fail with `handle: 1 not found` and emit constant zeros.
+- **Solution:** A SHA-256-verified Magisk module that patches the device's own `sensors.mt6768.so` in-place (6 single-instruction `b` skips inside `SensorList::initSensorList()`, zero vendor binaries redistributed), leaving the 11 working sensors intact.
+
+### 5. Flashing & Local Backups
 - **Guide:** [docs/04-flashing-and-backups.md](docs/04-flashing-and-backups.md)
 - Explains what belongs in `_local_cloud_backup/` (your full MTK stock dump, ROMs, personal app-data backups, signing key, old zips).
 

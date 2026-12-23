@@ -7,12 +7,14 @@
   - For qin_gestures: uses apps/qin_gestures/build.ps1 (if -JavaHome & -SdkRoot are passed),
     or reuses -QinGesturesApk / _local_cloud_backup/prebuilt/qin_gestures/QinGestures.apk.
   - For enable_doze: packages magisk_modules/enable_doze/ directly (no binaries needed).
+  - For hide_broken_sensors: packages magisk_modules/hide_broken_sensors/ directly (patches
+    the device's own sensors.mt6768.so in-place during install; no binaries redistributed).
   - For los_dialer_messaging: takes official LineageOS 21 Dialer.apk & messaging.apk plus
     stock (or pre-patched) libaudiopolicymanagerdefault.so, verifies SHA-256s, patches the .so
     using scripts/patch_audiopolicy.py, and zips the Magisk module.
 #>
 param(
-    [ValidateSet("all", "gestures", "doze", "dialer")]
+    [ValidateSet("all", "gestures", "doze", "sensors", "dialer")]
     [string]$Target = "all",
     [string]$OutDir = "",
     [string]$JavaHome = $env:JAVA_HOME,
@@ -118,6 +120,15 @@ try {
         $stage = Join-Path $tmpRoot "enable_doze"
         Copy-Item -Recurse -Path $modSrc -Destination $stage
         Zip-DirectoryPosix $stage (Join-Path $OutDir "qin_f22_enable_doze_$ver.zip")
+    }
+
+    if ($Target -in @("all", "sensors")) {
+        Write-Host "`n=== Packaging hide_broken_sensors ==="
+        $modSrc = Join-Path $repo "magisk_modules\hide_broken_sensors"
+        $ver = Get-ModuleVersion (Join-Path $modSrc "module.prop")
+        $stage = Join-Path $tmpRoot "hide_broken_sensors"
+        Copy-Item -Recurse -Path $modSrc -Destination $stage
+        Zip-DirectoryPosix $stage (Join-Path $OutDir "qin_f22_hide_broken_sensors_$ver.zip")
     }
 
     if ($Target -in @("all", "dialer")) {
