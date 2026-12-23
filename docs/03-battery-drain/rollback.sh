@@ -25,6 +25,12 @@ echo "Restoring org.lineageos.aperture and com.facebook.aura RUN_ANY_IN_BACKGROU
 cmd appops set org.lineageos.aperture RUN_ANY_IN_BACKGROUND default
 cmd appops set com.facebook.aura RUN_ANY_IN_BACKGROUND default
 
+echo "Restoring Round 3 app restrictions & Data Saver whitelist (2026-12-23)..."
+cmd appops set com.aurora.store RUN_ANY_IN_BACKGROUND default
+cmd appops set org.telegram.messenger RUN_ANY_IN_BACKGROUND default
+cmd appops set com.google.android.googlequicksearchbox RUN_ANY_IN_BACKGROUND default
+cmd netpolicy remove restrict-background-whitelist 10228 2>/dev/null || true
+
 echo "Note: WhatsApp AOT compilation (speed-profile) is harmless and resets automatically on next app update."
 echo "Optional manual revert for WhatsApp dexopt: cmd package compile -m verify -f com.whatsapp"
 echo "Done. Reboot recommended to return App Standby (mAppIdleEnabled) to its original state."

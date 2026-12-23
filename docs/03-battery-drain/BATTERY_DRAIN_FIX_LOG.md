@@ -91,3 +91,37 @@ Backup of OpenWrt original UCI files is on the router at `/root/backup_phone_wif
 
 - **Verified no mDNS/UPnP noise on OpenWrt:** No Avahi, `umdns`, `miniupnpd`, `minidlna`, or `wsdd` running. `ksmbd` (SMB sharing) was left untouched.
 - **Intentionally left unchanged pending user choice:** `<SECONDARY_SSID>` Wi-Fi auto-connect was left enabled because the user asked to keep connecting to `<SECONDARY_SSID>` when signal is strong (see options: disable auto-connect manually vs Magisk global RSSI overlay on `com.android.wifi.resources`).
+
+---
+
+## Round 3: Follow-Up Audit, Regression Guard & Background App Trimming (2026-12-23)
+
+### Measurements (`dumpsys batterystats`, `29h 18m` on battery, `7` system starts, Power Save ON 100%)
+- **Screen-off drain (avg):** `678 mAh` (`23%`) over `25h 50m` = **`~0.89%/hr`** (`26.2 mAh/hr`), holding Round 2 gains (~59% below `2.16%/hr` baseline).
+  - Quiet overnight 1% steps (`60%→56%`): **`0.36–0.43%/hr`**.
+  - Busy daytime screen-off steps (`54%→48%`): **`0.72–1.91%/hr`**.
+- **Deep Doze residency:** **`94.8%`** (`24h 30m` / `25h 50m`, longest stretch `4h 00m`).
+- **Screen-off CPU awake ratio:** **`16.6%`** (`4h 17m` / `25h 50m`), down from `48%` baseline.
+- **Screen-on drain:** `1,591 mAh` (`54%`) over `3h 28m` = **`~15.6%/hr`** (`70.3%` dim, `26.7%` dark, `3.1%` medium).
+- **Battery health:** `charge_full=2946000 uAh`, `health=Good`, `cycle_count=2`.
+- **Verified healthy:** `enable_doze` (`mLightEnabled=true`, `mDeepEnabled=true`, `mAppIdleEnabled=true`), `hide_broken_sensors` (`11/11` sensors running), `qin_gestures` v1.4 (`35.6s` total CPU over `29h`, Sensor 27 cleanly unregisters on screen-off), `acc` (`capacity=(5 101 70 75 false)`).
+- **Notable findings:**
+  - `com.whatsapp` (`u0a228`): `59m 00s` blamed partial wakelock (`71.6%` of all `1h 22m` partial wakelocks; `3h 08m 34s` JobScheduler time, `375` runs, `246` Wi-Fi / `25` mobile AP wakeups, killed once for `EXCESSIVE CPU USAGE`). Logcat showed `XmppLifecycleWorker` running back-to-back ~30s cycles while Battery Saver (`enable_datasaver=true`) ran 100% of battery time without WhatsApp exempted from Data Saver.
+  - `global/mobile_data_always_on`: regressed back to `1` (`pkg:com.android.settings value:1 default:1 defaultSystemSet:true`), keeping cellular data (`ccmni0`) connected alongside Wi-Fi (`wlan0`).
+  - microG MCS (`org.microg.gms.gcm.mcs.RECONNECT`): `430` wakeups across the `batterystats` window (`314` in the current `13.8h` boot ≈ every `2.6 min`), correlating with `836` connectivity changes (`569` Wi-Fi + `259` mobile) during daytime roaming on the secondary Wi-Fi (`WLAN timeout`: `1h 52m`, `SPM:122 wlan0`: `1,404` wakeups). Learnt heartbeats remained normal (`gcm_learnt_wifi=900000`, `gcm_learnt_mobile=569948`).
+
+### Changes Applied
+
+| # | Target | Setting / Action | Before | After | Rollback |
+|---|--------|------------------|--------|-------|----------|
+| 8a | Phone / `enable_doze` `v1.1` | `global/mobile_data_always_on` + boot-enforced `service.sh` | `1` (`pkg:com.android.settings`, `default:1`) | `0` (verified `ccmni0` disconnected while IMS/VoLTE stayed up); guarded at boot by `/data/adb/modules/enable_doze/service.sh` | `rm -f /data/adb/modules/enable_doze/service.sh` + `settings put global mobile_data_always_on 1` |
+| 8b | WhatsApp (`u0a228`) | Data Saver exemption + force-stop & relaunch | Not in `restrict-background-whitelist` | Added UID `10228` to `restrict-background-whitelist` (keeps normal Doze limits); force-stopped and relaunched (`stopped=false`) | `cmd netpolicy remove restrict-background-whitelist 10228` |
+| 8c | Aurora Store (`com.aurora.store`) | `RUN_ANY_IN_BACKGROUND` | `default` (`allow`) (`8m 07s` jobs, `180` notifications) | `ignore` | `cmd appops set com.aurora.store RUN_ANY_IN_BACKGROUND default` |
+| 8d | Telegram (`org.telegram.messenger`) | `RUN_ANY_IN_BACKGROUND` | `default` (`allow`) (`5m 17s` `KeepAliveJob`, `86` Wi-Fi / `16` mobile AP wakeups) | `ignore` | `cmd appops set org.telegram.messenger RUN_ANY_IN_BACKGROUND default` |
+| 8e | Google app (`com.google.android.googlequicksearchbox`) | `RUN_ANY_IN_BACKGROUND` | `default` (`allow`) | `ignore` (bound voice/assistant services remain available) | `cmd appops set com.google.android.googlequicksearchbox RUN_ANY_IN_BACKGROUND default` |
+
+### Post-Apply Verification (2026-12-23 23:45 IST, while USB charging)
+- `mobile_data_always_on=0`; active networks: Wi-Fi (`wlan0`) + IMS/VoLTE (`ccmni1`) only (`ccmni0` disconnected).
+- `/data/adb/modules/enable_doze/service.sh` installed (`0755`, `u:object_r:system_file:s0`) and synced to `magisk_modules/enable_doze/service.sh` (`v1.1`).
+- microG had `0` `RECONNECT` events in the 65s verification window.
+- WhatsApp relaunched cleanly (`stopped=false`, TCP socket established), ran two 30s `XmppLifecycleWorker` jobs on startup (`SUCCESS`, `reschedule = false`). **Follow-up:** re-check `dumpsys batterystats` after a full unplugged day/night to confirm the Data Saver exemption reduces WhatsApp wakelock time on battery, and test Gemini corner swipe once.

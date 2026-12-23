@@ -20,7 +20,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
 ├── magisk_modules/
 │   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.4)
-│   ├── enable_doze/                   # Magisk whiteout hiding TrebleDisableAutoPowerModes.apk (v1.0)
+│   ├── enable_doze/                   # Magisk whiteout hiding TrebleDisableAutoPowerModes.apk + boot guard (v1.1)
 │   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
 │   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
 ├── scripts/
@@ -88,9 +88,9 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 
 ### 3. Standby Battery Drain Optimization (2.16%/hr → 0.87%/hr screen-off)
 - **Full write-up:** [docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md)
-- **Module:** `magisk_modules/enable_doze/` (`v1.0`, flashable zip built by GitHub Actions on `doze-v*` tags)
+- **Module:** `magisk_modules/enable_doze/` (`v1.1`, flashable zip built by GitHub Actions on `doze-v*` tags)
 - **Rollback script:** [docs/03-battery-drain/rollback.sh](docs/03-battery-drain/rollback.sh)
-- **Key fix:** `TrebleDisableAutoPowerModes.apk` completely disabled Doze and App Standby on DumberOS. Hiding it with a Magisk `c 0,0` whiteout node (`enable_doze`), compiling WhatsApp (`speed-profile`), trimming Doze whitelists, disabling always-on radio scans, and tuning OpenWrt DTIM/RA intervals cut overnight screen-off drain by ~60%.
+- **Key fix:** `TrebleDisableAutoPowerModes.apk` completely disabled Doze and App Standby on DumberOS. Hiding it with a Magisk `c 0,0` whiteout node (`enable_doze`), compiling WhatsApp (`speed-profile`), trimming Doze whitelists, disabling always-on radio scans (and enforcing `mobile_data_always_on=0` on boot via `service.sh`), and tuning OpenWrt DTIM/RA intervals cut overnight screen-off drain by ~60%.
 
 ### 4. Broken Virtual Fusion Sensors (`hide_broken_sensors` `v1.0`)
 - **Full write-up:** [docs/05-hide-broken-sensors.md](docs/05-hide-broken-sensors.md)

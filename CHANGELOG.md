@@ -4,6 +4,13 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-23 — Battery Drain Round 3 & `enable_doze` `v1.1`
+- Audited live `dumpsys batterystats` (`29h 18m` on battery): screen-off average held at **`~0.89%/hr`** (`0.36–0.43%/hr` quiet overnight, `94.8%` Deep Doze, `16.6%` screen-off awake, cycle count `2`). Confirmed `hide_broken_sensors` (`11/11` running), `enable_doze`, and `qin_gestures` (`35.6s` CPU over `29h`, zero sensor leaks) are healthy.
+- Caught `mobile_data_always_on` had reverted to `1` (`pkg:com.android.settings`, `default:1`), keeping `ccmni0` cellular data active alongside Wi-Fi. Reset to `0` (`ccmni0` disconnected, IMS/VoLTE intact).
+- Bumped `magisk_modules/enable_doze/` to **`v1.1`** (`versionCode=101`): added `service.sh` to enforce `settings put global mobile_data_always_on 0` on boot (and deployed live to `/data/adb/modules/enable_doze/service.sh`).
+- Found WhatsApp `XmppLifecycleWorker` accounting for `59m` (`71.6%`) of partial wakelocks; exempted WhatsApp (`10228`) from Battery Saver's Data Saver (`restrict-background-whitelist`) while keeping Doze limits, and force-stopped + relaunched (`stopped=false`).
+- Restricted `RUN_ANY_IN_BACKGROUND` to `ignore` for `com.aurora.store`, `org.telegram.messenger`, and `com.google.android.googlequicksearchbox`, and updated `docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md` and `rollback.sh`.
+
 ## 2026-12-23 — `hide_broken_sensors` Magisk Module (`v1.0`)
 - Diagnosed permanently zero **Linear accelerometer** in Arduino Science Journal: the Qin F22 Pro lacks a physical gyroscope and magnetometer (`/dev/sensorlist` reports `sc7a20`, `virtual_gyro`, `NULL`, `stk3338_l`, `stk3338_p`, `NULL`, `NULL`), while `sensors.mt6768.so` still advertised 6 dependent `ApFusion` virtual sensors that failed with `SensorManager: handle: 1 not found` and emitted constant zeros.
 - Added `scripts/patch_sensors.py` and `magisk_modules/hide_broken_sensors/` (`v1.0`) — SHA-256-verified in-place patcher replacing 6 `cmp x8, x9` instructions (`1f0109eb`) before `push_back()` in `SensorList::initSensorList()` with unconditional branches to skip `ORIENTATION`, `GRAVITY`, `LINEARACCEL`, `ROTATION_VECTOR`, `GAME_ROTATION_VECTOR`, and `GEOMAGNETIC_ROTATION_VECTOR` (zero vendor binaries redistributed).
