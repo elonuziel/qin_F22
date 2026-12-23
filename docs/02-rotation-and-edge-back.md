@@ -303,3 +303,16 @@ After installing `qin_f22_gestures_rotate_edgeback_v1.0.zip` via `magisk --insta
 - `qin_f22_gestures_rotate_edgeback_v1.5.zip` SHA-256: `3b1d87b3c0979dea019ae068a813539110d90a4dc006f70dc3effb7621ca96f4`
 - `adb install -r` succeeded in place over `v1.4` (all existing settings preserved); APK and `module.prop` persisted to `/data/adb/modules/qin_gestures/`.
 - Verified live: `applock_protected_json=["com.facebook.aura"]`, `USE_BIOMETRIC: granted=true`, keyguard unlock into Muse → `BiometricPrompt`, direct `am start -n com.facebook.aura/.main.AuraMainActivity` → `BiometricPrompt` (`AppLockActivity` displayed in `+114ms`), PIN unlock → `AuraMainActivity` (no loop), leave to Home & reopen → `BiometricPrompt`, Back/Cancel → Home.
+
+---
+
+## v1.6 Update: Built-in Protected App Picker (Fixes Launcher3 Double Prompt)
+
+- Installed `qin_gestures` `v1.6` (`versionCode=7`, Magisk module `v1.6` / `versionCode=106`, commit `1eed6e6`, CI run `51463404463`).
+- `QinGestures-v1.6.apk` SHA-256: `859cfb69b6e27cb022954bcee5c9fdad8110c53147e26da6eb19e2ac42713f84`
+- `qin_f22_gestures_rotate_edgeback_v1.6.zip` SHA-256: `c9d3c561f7bb0f84efe1c005128d1fd422b43fc2a03e8a25a256dc1f40127843`
+- **Changes:**
+  - Added **Choose protected apps…** multi-choice picker in `MainActivity → Protected App Lock` backed by `applock_manual_json` (one-time migration from `v1.5`'s `applock_protected_json`).
+  - Added **Also sync Launcher3 protected apps** toggle (`applock_sync_launcher3`, default `false`). When off, `QinGesturesService` skips sending `TRUST_SYNC` and uses only the built-in picker list.
+  - Set `protected=0` for `com.facebook.aura` in Launcher3's `trust_apps_db` (`1|com.facebook.aura|0|0`) and restarted Launcher3 so opening Muse from Home, notifications, deep links, or Recents all show a single `BiometricPrompt` with zero `logcat` dependency.
+- **Verified live:** `adb install -r` auto-migrated `applock_manual_json=["com.facebook.aura"]`, APK and `module.prop` persisted to `/data/adb/modules/qin_gestures/`, `qin_edge_daemon` running, Muse prompted once via `AppLockActivity` and unlocked cleanly into `AuraMainActivity`.

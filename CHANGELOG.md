@@ -4,6 +4,14 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-24 — `qin_gestures` v1.6 (Built-in Protected App Picker, Single Prompt Everywhere)
+- **Eliminated the Launcher3 double prompt** without relying on `logcat` parsing (commit `1eed6e6`, CI run `51463404463`, 23s, `versionCode=7`, Magisk module `v1.6` / `versionCode=106`):
+  - Added `applock_manual_json` with a **Choose protected apps…** multi-choice picker directly in `MainActivity → Protected App Lock` (one-time migration copies any existing `v1.5` `applock_protected_json` list automatically).
+  - Added `Also sync Launcher3 protected apps` toggle (`applock_sync_launcher3`, default **`false`**) so `QinGestures` is the single source of truth across Launcher3, notifications, deep links, share sheets, Recents, and unlock-resume.
+  - Cleared `protected=0` for `com.facebook.aura` in Launcher3's `trust_apps_db` (`1|com.facebook.aura|0|0`, leaving `hidden` intact) and restarted Launcher3.
+- **Verified live:** in-place `adb install -r` upgraded cleanly and auto-migrated `applock_manual_json=["com.facebook.aura"]`; persisted APK & `module.prop` to `/data/adb/modules/qin_gestures/`; Muse opened with a single `BiometricPrompt` from `AppLockActivity` and unlocked cleanly into `AuraMainActivity`.
+- SHA-256: `QinGestures-v1.6.apk` (`859cfb69b6e27cb022954bcee5c9fdad8110c53147e26da6eb19e2ac42713f84`), `qin_f22_gestures_rotate_edgeback_v1.6.zip` (`c9d3c561f7bb0f84efe1c005128d1fd422b43fc2a03e8a25a256dc1f40127843`).
+
 ## 2026-12-24 — `qin_gestures` v1.5 (OS-Wide Protected App Lock & CI Keystore Secrets)
 - **Root cause confirmed on device:** Muse (`com.facebook.aura`) was set as `protected=1, hidden=0` in `/data/data/com.android.launcher3/databases/trust_apps_db`, which is private to Launcher3 (`-rw-rw---- u0_a182`) with no OS-level hook or `ContentProvider`. `dumpsys usagestats` and SystemUI logs confirmed notification taps (`PendingIntent` → `com.facebook.aura/.main.AuraMainActivity`) bypassed the PIN prompt completely (e.g., `2026-12-23 23:13:41` and `23:18:12`).
 - **Implemented OS-wide enforcement in `qin_gestures` v1.5** (`versionCode=6`, Magisk module `v1.5` / `versionCode=105`, commits `157cc3d` & `e9ee443`):

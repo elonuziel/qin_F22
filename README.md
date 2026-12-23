@@ -19,7 +19,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 ├── apps/
 │   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
 ├── magisk_modules/
-│   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.5)
+│   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.6)
 │   ├── enable_doze/                   # Magisk whiteout hiding TrebleDisableAutoPowerModes.apk + boot guard (v1.1)
 │   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
 │   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
@@ -75,7 +75,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - Removed DumberOS's `-18 dB` software attenuation (`/metadata/phh/disable_tel_earpiece`) and raised `SpeechVol_AudioParam.xml` speaker top step from `-4 dB` to `0 dB` (`+22 dB` total vs stock DumberOS!).
 - **Gotcha:** Unlock user 0 once after reboot before tapping **Record** (Android CE storage requirement).
 
-### 2. Tilt-to-Rotate Button, Edge-Back Gestures, Assistant Triggers, Speed Dial & Protected App Lock (`v1.5`)
+### 2. Tilt-to-Rotate Button, Edge-Back Gestures, Assistant Triggers, Speed Dial & Protected App Lock (`v1.6`)
 - **Full write-up:** [docs/02-rotation-and-edge-back.md](docs/02-rotation-and-edge-back.md)
 - **Source & Module:** `apps/qin_gestures/` + `magisk_modules/qin_gestures/`
 - **Root cause:** DumberOS's `SystemUI.apk` compiles `NavigationBarControllerImpl.createNavigationBar(...)` to a no-op stub, which kills **both** the floating rotate button **and** SystemUI's `EdgeBackGestureHandler` (and prevents Launcher3 corner-assistant gestures). Additionally, Launcher3's **Hidden & protected apps** lock only runs inside Launcher3's UI, so notifications, deep links, share intents, Recents, and direct unlocks bypass it.
@@ -85,7 +85,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - Bottom-corner diagonal swipe → Assistant (tuned to win over Launcher3's `swipe-up`, default `Gemini overlay`).
   - Multi-button keypad long-press bindings (apps, assistants, contacts, numbers; short presses replay cleanly).
   - Number-key `0–9` speed dial (Home screen only by default, or everywhere except Dialer).
-  - OS-wide enforcement for Launcher3's `trust_apps_db` (`protected=1`) apps via `BiometricPrompt` + synchronous `TYPE_ACCESSIBILITY_OVERLAY` shield (`AppLockController` / `AppLockActivity` / `AppLockOverlay`), with configurable relock policy.
+  - OS-wide **Protected App Lock** with a built-in app picker (`applock_manual_json`), synchronous `TYPE_ACCESSIBILITY_OVERLAY` shield, `BiometricPrompt`, configurable relock policy, and optional Launcher3 `trust_apps_db` sync (off by default to avoid double prompts).
 
 ### 3. Standby Battery Drain Optimization (2.16%/hr → 0.87%/hr screen-off)
 - **Full write-up:** [docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md)
