@@ -166,8 +166,8 @@ public final class AppLockActivity extends Activity {
                         public void onAuthenticationError(int errorCode, CharSequence errString) {
                             mPromptInFlight = false;
                             if (mResolved) return;
-                            if (errorCode == BiometricPrompt.ERROR_CANCELED
-                                    || errorCode == BiometricPrompt.ERROR_TIMEOUT) {
+                            if (errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
+                                    || errorCode == BiometricPrompt.BIOMETRIC_ERROR_TIMEOUT) {
                                 // Prompt cancelled externally (e.g., screen off); stay opaque or let user retry.
                                 return;
                             }
