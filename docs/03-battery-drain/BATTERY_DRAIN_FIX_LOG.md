@@ -125,3 +125,42 @@ Backup of OpenWrt original UCI files is on the router at `/root/backup_phone_wif
 - `/data/adb/modules/enable_doze/service.sh` installed (`0755`, `u:object_r:system_file:s0`) and synced to `magisk_modules/enable_doze/service.sh` (`v1.1`).
 - microG had `0` `RECONNECT` events in the 65s verification window.
 - WhatsApp relaunched cleanly (`stopped=false`, TCP socket established), ran two 30s `XmppLifecycleWorker` jobs on startup (`SUCCESS`, `reschedule = false`). **Follow-up:** re-check `dumpsys batterystats` after a full unplugged day/night to confirm the Data Saver exemption reduces WhatsApp wakelock time on battery, and test Gemini corner swipe once.
+
+---
+
+## Round 4: Follow-Up Audit, Pepper/Gmail Trimming & `BpfNetMaps` Deep Doze Fix (`enable_doze` `v1.2`, 2026-12-24)
+
+### Round 3 Before vs. After Delta (`2026-12-23 23:32` → `2026-12-24 20:03`, `+18.0h` on battery / `+15.8h` screen-off)
+- **Overnight pure Deep Doze (`01:34` → `08:24`, 4% in `6h 50m`):** **`0.50–0.56%/hr`** (`03:22–05:17`: `2.4%` CPU awake, `0.52%/hr`).
+- **Quiet daytime idle (`09:06` → `10:47`, 1% in `1h 41m`):** **`0.59%/hr`**.
+- **Deep Doze residency:** **`95.1%`** (held vs `94.8%`).
+- **Raw screen-off avg (skewed by calls/music/camera):** `1.27%/hr` (`589 mAh` / `15.8h`); `25.0%` awake ratio. Screen-on weighted steps `21.5%/hr` (skewed by `23m` Aperture camera + GPS ≈ `220 mAh`, `55%→48%` in `19m`).
+- **Telegram (`org.telegram.messenger`):** Wi-Fi AP wakeups dropped `86` → `+3` (`89` total), mobile AP wakeups `16` → `+0`, `KeepAliveJob` `15` → `+5` (FCM pushes still delivered via microG).
+- **microG `mcs.RECONNECT`:** `22.8/hr` (`314` in `13.8h`) → `14.7/hr` (`+302` in `20.5h`; `616` total vs `12` heartbeats).
+- **WhatsApp (`com.whatsapp`):** `2.01` → `1.70 min/hr` partial wakelock (`12.8` → `12.4` job runs/hr). `XmppLifecycleWorker` still looped every ~30–60s in live `logcat` even while charging with Battery Saver/Data Saver off — confirms Data Saver was **not** the cause. Deep Doze paused it cleanly overnight (`0` jobs `01:35–08:24`).
+- **Battery health:** `charge_full=2946000 uAh`, `health=Good`, `cycle_count=3`.
+- **New background findings:**
+  - `com.pepper.ldb` (Pepper Bank): held Accelerometer (`Sensor 1`) **`1h 13m 24s` in the background**.
+  - Afternoon Wi-Fi wakeup storm (`17:07–18:33`, 3% in `85.6m` = `2.1%/hr`): `67.3%` CPU awake in Deep Doze, **`1,944` `wlan0` wakeups (`22.7/min`)**, `377` `WLAN timeout` aborts, plus `12` WhatsApp + `31` Gmail jobs.
+  - `qin_gestures` `v1.6`: negligible (`~27s` CPU over `18h`, Sensor 27 cleanly unregisters on screen-off).
+
+### Root Cause Found: microG `mcs.RECONNECT` Loop (`BpfNetMaps` Half-Initialized on DumberOS)
+- Live reproduction with `dumpsys deviceidle force-idle` + `dexdump` on `/apex/com.android.tethering/javalib/service-connectivity.jar` + direct kernel BPF map dump proved:
+  1. `netbpfload` creates all 13 `netd.o` maps cleanly (`map_netd_configuration_map` id `12`: `ARRAY`, 4B/4B × 2; `map_netd_uid_owner_map` id `19`: `HASH`, 4B/8B × 20,000).
+  2. `BpfNetMaps.initBpfMaps()` opens `sConfigurationMap` and updates key `0`, then fails before opening `sUidOwnerMap` / `sCookieTagMap` (same `ServiceSpecificException: Failed to swap active stats map (code 22 / EINVAL)` logged by `NetworkStats` and `BatteryExternalStatsWorker` every few minutes).
+  3. PHH's catch block in `BpfNetMaps.<init>()` logs `"PHH: Failed initialization BpfMaps, doing without it"` and leaves the system half-initialized: `sConfigurationMap` stays **non-null** (turning `DOZABLE_MATCH` `0x4` ON during Deep Doze: `512 → 516`), while `sUidOwnerMap` and `sCookieTagMap` stay **`null`** (`setUidRule`/`replaceUidChain` silently return, `exemptUids={}`).
+  4. Direct BPF dump confirmed `map_netd_uid_owner_map` had **`0` entries**. Consequently, Deep Doze blocked **every UID `>= 10000`** (`EPERM`) — including `com.google.android.gms` (`10156`), `ws.xsoh.etar` (`10212`), and `com.android.systemui` (`10179`) — triggering microG's `SocketException` → `UnknownHostException: mtalk.google.com` → `5s → 10s → 20s → 30s` reconnect loop on every Deep Doze entry. *(UIDs `< 10000` passed normally.)*
+
+### Changes Applied
+
+| # | Target | Action | Before | After | Rollback |
+|---|--------|--------|--------|-------|----------|
+| 9a | Pepper Bank (`com.pepper.ldb`) | `RUN_ANY_IN_BACKGROUND` | `default` (`allow`) (`1h 13m` background accel) | `ignore` (persisted via `cmd appops write-settings`) | `cmd appops set com.pepper.ldb RUN_ANY_IN_BACKGROUND default` |
+| 9b | Gmail (`com.google.android.gm`) | `RUN_ANY_IN_BACKGROUND` | `default` (`allow`) (`31` jobs in `17:07–18:33`; FCM registered cleanly, `74` pushes) | `ignore` (persisted via `cmd appops write-settings`) | `cmd appops set com.google.android.gm RUN_ANY_IN_BACKGROUND default` |
+| 9c | `enable_doze` `v1.2` (`bpf_doze_allow` + `service.sh`) | Static ARM64 ELF (`scripts/build_bpf_doze_allow.py`, `2,095` bytes, SHA-256 `4e935e64...`) sets `DOZABLE_MATCH` (`0x4`) in `/sys/fs/bpf/netd_shared/map_netd_uid_owner_map` for all `system` + `user` Doze-whitelisted UIDs `>= 10000` at boot | `map_netd_uid_owner_map` empty (`0` entries); microG & Etar blocked in Deep Doze | **`11` entries seeded** (`10107`, `10114`, `10119`, `10156`, `10163`, `10168`, `10178`, `10181`, `10192`, `10201`, `10212`); non-whitelisted UIDs (`10228`, `10179`) remain blocked | Remove/disable `enable_doze` (or remove `bpf_doze_allow` lines from `service.sh`) + reboot |
+
+### Verification (2026-12-24 21:05–21:07 IST)
+- `cmd appops` persisted across reboot check (`pepper=ignore`, `gmail=ignore`, `mobile_data_always_on=0`, `deviceidle enabled=1`).
+- `map_netd_uid_owner_map` verified live: `11` entries (`iif=0`, `rule=0x4`).
+- Live `force-idle` ping test: `10107` **OK**, `10156` (microG) **OK**, `10212` (Etar) **OK**; `10228` (WhatsApp) **BLOCKED**, `10179` (SystemUI) **BLOCKED**.
+- Live `logcat` inside Deep Doze (with `10156` & `10212` seeded): microG connected and logged in to `mtalk.google.com:5228` in `0.57s`, scheduled its normal `900s` heartbeat, and delivered live WhatsApp & Telegram FCM pushes with **zero** `UnknownHostException` loops. *(Note: `InetDiagMessage` still resets the live TCP socket once per Deep Doze entry because `sUidOwnerMap` in Java remains `null`; microG now reconnects cleanly on the first attempt and stays connected.)*

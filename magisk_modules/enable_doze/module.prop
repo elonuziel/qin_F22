@@ -1,6 +1,6 @@
 id=enable_doze
 name=Qin F22 Enable Doze & App Standby
-version=v1.1
-versionCode=101
+version=v1.2
+versionCode=102
 author=local
-description=For Qin F22 Pro (DumberOS 21 / Android 14): hides TrebleDisableAutoPowerModes.apk via a Magisk whiteout node (c 0,0) so Doze (light/deep) and App Standby stay enabled across reboots, and enforces mobile_data_always_on=0 at boot.
+description=For Qin F22 Pro (DumberOS 21 / Android 14): hides TrebleDisableAutoPowerModes.apk via whiteout node (c 0,0) so Doze/App Standby stay enabled, enforces mobile_data_always_on=0, and seeds DOZABLE_MATCH in map_netd_uid_owner_map for Doze-whitelisted UIDs (fixes microG disconnect loop in Deep Doze).

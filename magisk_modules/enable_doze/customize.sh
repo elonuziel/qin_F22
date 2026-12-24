@@ -7,7 +7,7 @@ TARGET_OVERLAY="system/product/overlay/TrebleDisableAutoPowerModes.apk"
 DEST="$MODPATH/$TARGET_OVERLAY"
 
 ui_print "================================================"
-ui_print " Qin F22 Enable Doze & App Standby (v1.1)"
+ui_print " Qin F22 Enable Doze & App Standby (v1.2)"
 ui_print "================================================"
 
 mkdir -p "$(dirname "$DEST")"
@@ -22,8 +22,9 @@ rm -f /data/resource-cache/*TrebleDisableAutoPowerModes* 2>/dev/null || true
 
 set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
+set_perm "$MODPATH/bpf_doze_allow" 0 0 0755
 
 ui_print "- Created whiteout node hiding /system/product/overlay/TrebleDisableAutoPowerModes.apk"
-ui_print "- Installed service.sh to enforce mobile_data_always_on=0 on boot"
+ui_print "- Installed service.sh (mobile_data_always_on=0 + Doze BPF allowlist helper)"
 ui_print "- Cleared stale TrebleDisableAutoPowerModes resource cache"
 ui_print "- Reboot to activate Doze & App Standby."

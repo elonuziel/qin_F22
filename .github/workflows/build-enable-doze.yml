@@ -46,7 +46,7 @@ jobs:
           DIST="$PWD/dist"
           mkdir -p "$DIST"
           cp -r magisk_modules/enable_doze "$STAGE"
-          chmod 755 "$STAGE"/*.sh "$STAGE/META-INF/com/google/android/update-binary"
+          chmod 755 "$STAGE"/*.sh "$STAGE/bpf_doze_allow" "$STAGE/META-INF/com/google/android/update-binary"
           ZIP_NAME="qin_f22_enable_doze_${VER}.zip"
           (cd "$STAGE" && zip -r -9 "$DIST/$ZIP_NAME" .)
           (cd "$DIST" && sha256sum "$ZIP_NAME" > SHA256SUMS.txt)

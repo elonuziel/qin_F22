@@ -4,6 +4,14 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-24 — Battery Drain Round 4 & `enable_doze` `v1.2` (Deep Doze BPF Allowlist Fix)
+- Audited Round 3 delta (`+18.0h` on battery / `+15.8h` screen-off): overnight pure Deep Doze held at **`0.50–0.56%/hr`** (`95.1%` Deep Doze residency, `cycle_count=3`), quiet daytime idle **`0.59%/hr`**, and Telegram AP wakeups dropped `86 → +3` Wi-Fi / `16 → +0` mobile. Confirmed `qin_gestures` `v1.6` negligible (`~27s` CPU over `18h`) and WhatsApp's `XmppLifecycleWorker` still loops when awake regardless of Data Saver (pauses cleanly in Deep Doze overnight).
+- Restricted `RUN_ANY_IN_BACKGROUND` to `ignore` (flushed via `cmd appops write-settings`) for **Pepper Bank (`com.pepper.ldb`)** (`1h 13m` background accelerometer leak) and **Gmail (`com.google.android.gm`)** (cleanly registered on microG FCM, `74` pushes delivered).
+- **Root-caused microG `mcs.RECONNECT` storm (`616` wakes vs `12` heartbeats):** PHH's catch block in `BpfNetMaps.<init>()` (`service-connectivity.jar`) leaves `sConfigurationMap` non-null while `sUidOwnerMap`/`sCookieTagMap` stay `null` after `initBpfMaps()` fails (`Failed to swap active stats map (code 22 / EINVAL)`). Live BPF dump confirmed `/sys/fs/bpf/netd_shared/map_netd_uid_owner_map` had **`0` entries**, so enabling `DOZABLE_MATCH` (`0x4`) in Deep Doze blocked **every UID `>= 10000`** — including microG (`10156`), Etar (`10212`), and SystemUI (`10179`).
+- Added `scripts/build_bpf_doze_allow.py` and bumped `magisk_modules/enable_doze/` to **`v1.2`** (`versionCode=102`): bundles the 2,095-byte static ARM64 ELF `bpf_doze_allow` (SHA-256 `4e935e64...`), invoked from `service.sh` at boot to seed `DOZABLE_MATCH` (`0x4`) for all `system` + `user` Doze-whitelisted UIDs `>= 10000` (`11` entries).
+- Verified live inside `dumpsys deviceidle force-idle`: `10107`, `10156` (microG), and `10212` (Etar) **OK** while non-whitelisted `10228`/`10179` stay **BLOCKED**; microG logged in to `mtalk.google.com:5228` in `0.57s`, scheduled its normal `900s` heartbeat, and delivered live WhatsApp & Telegram pushes inside Deep Doze with zero `UnknownHostException` loops.
+- Updated `docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md`, `rollback.sh`, `README.md`, and `.github/workflows/build-enable-doze.yml`.
+
 ## 2026-12-24 — `qin_gestures` v1.6 (Built-in Protected App Picker, Single Prompt Everywhere)
 - **Eliminated the Launcher3 double prompt** without relying on `logcat` parsing (commit `1eed6e6`, CI run `51463404463`, 23s, `versionCode=7`, Magisk module `v1.6` / `versionCode=106`):
   - Added `applock_manual_json` with a **Choose protected apps…** multi-choice picker directly in `MainActivity → Protected App Lock` (one-time migration copies any existing `v1.5` `applock_protected_json` list automatically).
