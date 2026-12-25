@@ -22,10 +22,13 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.6)
 │   ├── enable_doze/                   # Magisk whiteout + mobile_data_always_on=0 + BPF Doze/Data Saver allowlist (v1.3)
 │   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
+│   ├── power_lock_in_call/            # Magisk in-place services.jar patcher so Power always locks during calls (v1.0)
 │   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
 ├── scripts/
 │   ├── patch_audiopolicy.py           # SHA-256-verified 3-byte patcher for libaudiopolicymanagerdefault.so
 │   ├── patch_sensors.py               # SHA-256-verified 6-branch patcher for sensors.mt6768.so
+│   ├── patch_services_power.py        # SHA-256-verified patcher disabling Power-button endCall() in services.jar
+│   ├── check-gsi-compat.ps1           # Offline compatibility checker for newer DumberOS GSI images (.img/.img.gz)
 │   ├── build_bpf_doze_allow.py        # Builds 2 KB static ARM64 bpf_doze_allow ELF for enable_doze v1.3
 │   └── build-local.ps1                # Local Windows builder/packager (POSIX zip paths)
 ├── docs/
@@ -62,6 +65,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 
 - **Installing on a phone?** Follow the step-by-step guide: **[docs/00-install-guide.md](docs/00-install-guide.md)** (covers *what*, *why*, *how*, verification, and rollback in order).
 - **Checking your local/cloud backup?** See **[docs/backup-manifest.md](docs/backup-manifest.md)** and run `powershell -ExecutionPolicy Bypass -File .\scripts\verify-backup.ps1`.
+- **Checking a newer DumberOS GSI image before flashing?** Run `powershell -ExecutionPolicy Bypass -File .\scripts\check-gsi-compat.ps1 -ImagePath "C:\path\to\dumber_os-new.img.gz"`.
 
 ## What Was Fixed (Quick Index)
 
@@ -100,7 +104,17 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 - **Root cause:** The Qin F22 Pro has no physical gyroscope or magnetometer (`/dev/sensorlist` reports `virtual_gyro` and `NULL`), yet `sensors.mt6768.so` still advertises 6 dependent `ApFusion` sensors (`ORIENTATION`, `GRAVITY`, `LINEARACCEL`, `ROTATION_VECTOR`, `GAME_ROTATION_VECTOR`, `GEOMAGNETIC_ROTATION_VECTOR`) that fail with `handle: 1 not found` and emit constant zeros.
 - **Solution:** A SHA-256-verified Magisk module that patches the device's own `sensors.mt6768.so` in-place (6 single-instruction `b` skips inside `SensorList::initSensorList()`, zero vendor binaries redistributed), leaving the 11 working sensors intact.
 
-### 5. Flashing & Local Backups
+### 5. Red Power Button Direct Lock & In-Call Lock (`key_power_button_action=0` + `power_lock_in_call` `v1.0`)
+- **Full write-up:** [docs/02-rotation-and-edge-back.md](docs/02-rotation-and-edge-back.md)
+- **Module & patcher:** `magisk_modules/power_lock_in_call/` + `scripts/patch_services_power.py`
+- **Root causes:**
+  - Inside apps, DumberOS routes a short press of the red `POWER` key (`mtk-kpd`, scancode `116`) to **Home** before `switch (mShortPressOnPowerBehavior)`, controlled by the hidden `LineageSettings.System` key `key_power_button_action`.
+  - During calls, `PhoneWindowManager.interceptPowerKeyDown()` ignores `mIncallPowerBehavior=sleep` and unconditionally calls `TelecomManager.endCall()` when `isRinging() || isInCall()`.
+- **Solutions:**
+  - Set `content insert --uri content://lineagesettings/system --bind name:s:key_power_button_action --bind value:i:0` (persisted in `lineagesettings.db`, immediate effect, no reboot/module needed).
+  - Flash `power_lock_in_call` `v1.0` — SHA-256-verified in-place patch on the device's own `/system/framework/services.jar` (`classes2.dex+0x45f454`: `38001500` → `28150000`, `goto -> 0x002d; nop`), verified with ART `dex2oat64 --compiler-filter=verify`, with `c 0,0` whiteouts on stale `oat/arm64/services.*` files. Skips `endCall()` for both active and incoming ringing calls.
+
+### 6. Flashing & Local Backups
 - **Guide:** [docs/04-flashing-and-backups.md](docs/04-flashing-and-backups.md)
 - Explains what belongs in `_local_cloud_backup/` (your full MTK stock dump, ROMs, personal app-data backups, signing key, old zips).
 
@@ -145,7 +159,8 @@ python .\scripts\patch_audiopolicy.py stock.so patched.so
 3. **Secondary Wi-Fi RSSI roaming threshold:** optional Magisk overlay on `com.android.wifi.resources` if you want smarter auto-connect thresholds instead of toggling manually.
 4. **DumberOS `Aperture.apk` shutter button:** previously noted `android:visibility="gone"` inside DumberOS's stock `Aperture.apk` — unrelated to `RUN_ANY_IN_BACKGROUND`.
 5. **Configure `dialer-v1.1` CI secrets (optional):** add `LOS_DIALER_APK_URL`, `LOS_MESSAGING_APK_URL`, and `STOCK_AUDIOPOLICY_SO_URL` in GitHub → Settings → Secrets if you want GitHub Actions to build `los_dialer_messaging` automatically on `dialer-v*` tags.
-6. **If a newer DumberOS build drops:** re-verify SHA-256s of `libaudiopolicymanagerdefault.so` and `SpeechVol_AudioParam.xml` before updating `scripts/patch_audiopolicy.py` and `customize.sh`, and re-check whether `NavigationBarControllerImpl.createNavigationBar` is still stubbed.
+6. **If a newer DumberOS build drops:** run `scripts/check-gsi-compat.ps1 -ImagePath <new.img>` first, re-verify SHA-256s of `libaudiopolicymanagerdefault.so`, `services.jar`, and `SpeechVol_AudioParam.xml` before updating `scripts/patch_audiopolicy.py`, `scripts/patch_services_power.py`, and `customize.sh`, and re-check whether `NavigationBarControllerImpl.createNavigationBar` is still stubbed (and whether `key_power_button_action=0` still applies).
+7. **Live call check:** confirm pressing the red `POWER` button locks/sleeps the screen during both an active call and an incoming ringing call with `power_lock_in_call` `v1.0`.
 
 ---
 

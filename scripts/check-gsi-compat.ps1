@@ -8,6 +8,7 @@
   the entire image permanently. Compares key files and SHA-256 hashes, then
   prints a simple per-module verdict:
     - los_dialer_messaging (HIGH risk if libaudiopolicymanagerdefault.so changed)
+    - power_lock_in_call   (HIGH risk if services.jar changed)
     - enable_doze          (overlay & com.android.tethering apex checks)
     - qin_gestures         (SystemUI.apk check)
     - hide_broken_sensors  (/vendor only; unaffected by GSI updates)
@@ -37,6 +38,12 @@ $Baseline = [ordered]@{
         Module   = "los_dialer_messaging"
         Critical = $true
         Note     = "Patched .so is mounted blindly at boot; mismatch can crash audioserver or bootloop."
+    }
+    "system/framework/services.jar" = @{
+        Sha256   = "900706d4c743cf3f8f5116280d0077eb22eb92c96b61f21f7a88dbe5d02a2bbc"
+        Module   = "power_lock_in_call"
+        Critical = $true
+        Note     = "Patched services.jar replaces stock framework JAR with OAT whiteouts; mismatch can bootloop. Disable before updating, then re-verify PhoneWindowManager.interceptPowerKeyDown() and key_power_button_action=0."
     }
     "system/product/priv-app/Dialer/Dialer.apk" = @{
         Sha256   = "908e5a3d6056908da53a2ff012b2df74131bc412db497d361f6e86a696d1b95b"
@@ -121,6 +128,7 @@ try {
     $targets = @(
         "system/build.prop",
         "system/lib64/libaudiopolicymanagerdefault.so",
+        "system/framework/services.jar",
         "system/product/priv-app/Dialer/Dialer.apk",
         "system/product/app/messaging/messaging.apk",
         "system/product/overlay/TrebleDisableAutoPowerModes.apk",
@@ -141,6 +149,7 @@ try {
     $hasWarning  = $false
     $modStatus = [ordered]@{
         "los_dialer_messaging" = "OK"
+        "power_lock_in_call"   = "OK"
         "enable_doze"          = "OK"
         "qin_gestures"         = "OK"
         "hide_broken_sensors"  = "OK (vendor-only; GSI update does not touch /vendor)"
@@ -161,6 +170,7 @@ try {
             Write-Host "  [CRITICAL] API changed ($BaselineSdk -> $sdk)! Re-verify all modules before flashing." -ForegroundColor Red
             $hasCritical = $true
             $modStatus["los_dialer_messaging"] = "DISABLE BEFORE UPDATE (API mismatch)"
+            $modStatus["power_lock_in_call"]   = "DISABLE BEFORE UPDATE (API mismatch)"
             $modStatus["enable_doze"]          = "CHECK AFTER UPDATE (API mismatch)"
             $modStatus["qin_gestures"]         = "CHECK AFTER UPDATE (API mismatch)"
         }

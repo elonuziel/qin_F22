@@ -1,0 +1,6 @@
+id=power_lock_in_call
+name=Qin F22 Power Button Always Locks (In-Call Fix)
+version=v1.0
+versionCode=100
+author=local
+description=For Qin F22 Pro (DumberOS 21 / Android 14 arm64): patches services.jar in-place (SHA-256 verified) to skip DumberOS's hardcoded TelecomManager.endCall() in PhoneWindowManager.interceptPowerKeyDown() so pressing the red POWER button locks/sleeps the screen instead of hanging up or rejecting calls (both active and ringing).

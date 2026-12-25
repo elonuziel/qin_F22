@@ -316,3 +316,68 @@ After installing `qin_f22_gestures_rotate_edgeback_v1.0.zip` via `magisk --insta
   - Added **Also sync Launcher3 protected apps** toggle (`applock_sync_launcher3`, default `false`). When off, `QinGesturesService` skips sending `TRUST_SYNC` and uses only the built-in picker list.
   - Set `protected=0` for `com.facebook.aura` in Launcher3's `trust_apps_db` (`1|com.facebook.aura|0|0`) and restarted Launcher3 so opening Muse from Home, notifications, deep links, or Recents all show a single `BiometricPrompt` with zero `logcat` dependency.
 - **Verified live:** `adb install -r` auto-migrated `applock_manual_json=["com.facebook.aura"]`, APK and `module.prop` persisted to `/data/adb/modules/qin_gestures/`, `qin_edge_daemon` running, Muse prompted once via `AppLockActivity` and unlocked cleanly into `AuraMainActivity`.
+
+---
+
+## 2026-12-25 — Red Power Button Direct Lock (Disable Home-First Shortcut)
+
+### Problem
+Pressing the red physical power/hang-up button inside an app jumped to Home first and only locked/slept the screen on a second press.
+
+### Root cause
+- Raw capture (`getevent -lt` on `/dev/input/event1`, `mtk-kpd`) confirmed the red button emits **only `KEY_POWER` (scancode `116`)** — no `KEY_BACK`.
+- `logcat` confirmed the first press fired `WindowManager: powerPress: ... mShortPressOnPowerBehavior=1` and launched `com.android.launcher3/.uioverrides.QuickstepLauncher` (Home); only the second press triggered `PowerManagerService: Going to sleep due to power_button`.
+- Inspecting `PhoneWindowManager.powerPress(JII)V` in `/system/framework/services.jar` (`classes2.dex`, `code_off=0x460354`) showed DumberOS's Home-first hook runs **before** the `mShortPressOnPowerBehavior` `switch`:
+  - `008f–0098`: if the notification panel is expanded, collapse it and return.
+  - `0099–00a9`: if `!isOnHomeScreen() && mPowerButtonAction != 0`, call `shortPressPowerGoHome()` and return.
+  - Because this check runs before the `switch`, setting `settings put global power_button_short_press 2` (`SHORT_PRESS_POWER_REALLY_GO_TO_SLEEP`) does **not** bypass it (tested live and reverted to `null`).
+- `PhoneWindowManager.updateKeyAssignments()` (`code_off=0x461d34`) populates `mPowerButtonAction` from `LineageSettings.System.getIntForUser(cr, "key_power_button_action", default, USER_CURRENT)` (default from resource `0x3f070019`), which has no UI toggle in `Settings.apk` or `LineageParts.apk`.
+
+### Fix (no `services.jar` patch or Magisk module needed)
+```sh
+content insert --uri content://lineagesettings/system --bind name:s:key_power_button_action --bind value:i:0
+```
+Persists directly in `/data/user_de/0/org.lineageos.lineagesettings/databases/lineagesettings.db` (`key_power_button_action|0`), takes effect immediately with no reboot, and leaves `services.jar` completely untouched (SHA-256 `900706d4c743cf3f8f5116280d0077eb22eb92c96b61f21f7a88dbe5d02a2bbc`).
+
+### Verification
+- Before: pressing `KEY_POWER` inside Settings launched `QuickstepLauncher` while staying `Awake`.
+- After (`key_power_button_action=0`, `power_button_short_press=null`): single `input keyevent 26` inside `SettingsHomepageActivity` went immediately to `mWakefulness=Asleep` (`mLastSleepReason=power_button`) with zero Home transition; waking the screen remained on `SettingsHomepageActivity` behind the lock screen.
+- Verified `key_power_button_action|0` persisted in `/data/user_de/0/org.lineageos.lineagesettings/databases/lineagesettings.db` (device-encrypted storage).
+
+### Rollback
+To restore DumberOS's default Home-then-lock behavior:
+```sh
+content delete --uri content://lineagesettings/system --where "name='key_power_button_action'"
+```
+
+---
+
+## 2026-12-25 — Power Button Always Locks During Calls (`power_lock_in_call` `v1.0`)
+
+### Problem
+Even though `dumpsys window policy` reported `mIncallPowerBehavior=sleep` (`incall_power_button_behavior` defaults to sleep), pressing the red `POWER` button during a call hung up (or rejected an incoming ringing call) instead of locking/sleeping the screen.
+
+### Root cause
+DumberOS bypasses `mIncallPowerBehavior` inside `PhoneWindowManager.interceptPowerKeyDown(KeyEvent, boolean)` (`services.jar` → `classes2.dex`, `code_off=0x45f414`):
+```java
+if (telecom != null && interactive && (telecom.isRinging() || telecom.isInCall())) {
+    hungUp = telecom.endCall();
+}
+```
+At Dalvik code offset `0x0018` (`classes2.dex+0x45f454`), `38 00 15 00` (`if-eqz v0, -> 0x002d`) enters the block calling `isRinging()`, `isInCall()`, and `endCall()`.
+
+### Fix (`magisk_modules/power_lock_in_call/` + `scripts/patch_services_power.py`)
+A SHA-256-verified Magisk module that patches a copy of the device's own `/system/framework/services.jar` in-place (zero system binaries redistributed) — since `classes2.dex` is `ZIP_STORED` (uncompressed at raw offset `0xa75764`), only 5 fixed-offset binary writes are needed:
+- `0xed4bb8` (`classes2.dex+0x45f454`): `38001500` → `28150000` (`goto -> 0x002d; nop`) — skips `endCall()` for **both active calls and incoming ringing calls**.
+- Updates `classes2.dex` Adler-32 checksum (`0xa7576c`), SHA-1 signature (`0xa75770`), and both ZIP CRC-32 fields (`0xa75746`, `0x182d4c2`).
+- Verifies stock SHA-256 (`900706d4c743cf3f8f5116280d0077eb22eb92c96b61f21f7a88dbe5d02a2bbc`), post-patch SHA-256 (`a1e5a3a8c7ff71e8c7daea1334bcfa03425bcabee34504409fffb4e8f0f68c85`), and runs `/apex/com.android.art/bin/dex2oat64 --compiler-filter=verify` before installing.
+- Creates `c 0,0` whiteout nodes over the 6 stale `/system/framework/oat/arm64/services.{art,odex,vdex}` (+ `.fsv_meta`) files so `system_server` loads the patched `services.jar` directly, and sets `u:object_r:system_file:s0`.
+
+### Verification (cold boot)
+- `magisk --install-module` passed stock SHA-256, post-patch SHA-256, and `dex2oat64` verification.
+- After reboot: `sys.boot_completed=1`, `/system/framework/services.jar` SHA-256 = `a1e5a3a8...`, patched bytes at `15551416` = `28 15 00 00`, all 6 stale `oat/arm64/services.*` files hidden, `system_server` mapped `/system/framework/services.jar` directly, zero `VerifyError` / `FATAL` entries in `logcat`.
+- Confirmed `key_power_button_action=0` survived the reboot and single-press `KEYCODE_POWER` from `SettingsHomepageActivity` went straight to `Asleep` (`power_button`).
+- **Still to test live:** press the red button during an actual active call and an incoming ringing call.
+
+### Rollback
+Remove/disable the **`power_lock_in_call`** Magisk module and reboot (`uninstall.sh` clears any `/data/dalvik-cache/arm64/system@framework@services.jar@classes.*` artifacts so stock `services.odex` is restored).

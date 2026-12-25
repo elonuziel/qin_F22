@@ -4,6 +4,20 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-25 — `power_lock_in_call` Magisk Module (`v1.0`, In-Call Power Button Locks)
+- Root-caused why the red `POWER` button hung up / rejected calls even with `mIncallPowerBehavior=sleep`: DumberOS hardcodes `if (telecom != null && interactive && (isRinging() || isInCall())) endCall()` in `PhoneWindowManager.interceptPowerKeyDown()` (`services.jar` `classes2.dex`, `code_off=0x45f414`).
+- Added `scripts/patch_services_power.py` and `magisk_modules/power_lock_in_call/` (`v1.0`, `versionCode=100`, zip packaged locally to `_local_cloud_backup/releases/qin_f22_power_lock_in_call_v1.0.zip`, `3.3 KB`, zero system binaries redistributed): patches `classes2.dex+0x45f454` (`38001500` → `28150000`, `goto -> 0x002d; nop`) to skip `endCall()` for **both active and incoming ringing calls**, updates DEX Adler-32/SHA-1 and ZIP CRC-32s, verifies stock (`900706d4...`) and patched (`a1e5a3a8...`) SHA-256s plus ART `dex2oat64 --compiler-filter=verify`, and whiteouts the 6 stale `/system/framework/oat/arm64/services.{art,odex,vdex}` (+ `.fsv_meta`) files.
+- Verified cold boot: `sys.boot_completed=1`, live `services.jar` SHA-256 `a1e5a3a8...`, patched bytes `28 15 00 00`, zero `oat/arm64/services.*` files visible, `system_server` mapped `/system/framework/services.jar` directly, zero `VerifyError`/`FATAL`, `key_power_button_action=0` preserved, single-press `KEYCODE_POWER` from Settings still locks immediately.
+- Documented in `docs/02-rotation-and-edge-back.md`.
+
+## 2026-12-25 — Red Power Button Direct Lock (`key_power_button_action=0`)
+- Diagnosed why the red `POWER` button (`mtk-kpd`, scancode `116`, no `KEY_BACK`) went to **Home** before locking: `PhoneWindowManager.powerPress()` (`services.jar` `classes2.dex`, `0x460354`) checks `!isOnHomeScreen() && mPowerButtonAction != 0` **before** `switch (mShortPressOnPowerBehavior)` and calls `shortPressPowerGoHome()`.
+- Confirmed `settings put global power_button_short_press 2` (`SHORT_PRESS_POWER_REALLY_GO_TO_SLEEP`) does not bypass the hook (reverted to `null`).
+- Found `mPowerButtonAction` is read from `LineageSettings.System` key `key_power_button_action` (in `updateKeyAssignments()`, `0x461d34`, no UI toggle in Settings/LineageParts).
+- Applied `content insert --uri content://lineagesettings/system --bind name:s:key_power_button_action --bind value:i:0` — zero `services.jar` patch, zero Magisk module, immediate effect, persisted in `/data/user_de/0/org.lineageos.lineagesettings/databases/lineagesettings.db`.
+- Verified live from `SettingsHomepageActivity`: single `KEYCODE_POWER` goes straight to `Asleep` (`power_button`) with no jump to `QuickstepLauncher`; waking stays on Settings behind the lock screen. `services.jar` SHA-256 unchanged (`900706d4...`).
+- Documented root cause, fix, and rollback in `docs/02-rotation-and-edge-back.md`.
+
 ## 2026-12-25 — Battery Drain Round 5 & `enable_doze` `v1.3` (`HAPPY_BOX_MATCH` Fix)
 - Day-2 audit (`+18.56h` on battery / `+17.48h` screen-off) hit best-ever standby: **`0.44%/hr`** over 9h overnight (`0.32–0.36%/hr` quietest steps), **`0.91%/hr`** full-day screen-off avg (vs `1.27%/hr`), awake ratio halved (`25.0% → 12.1%`), Deep Doze **`95.6%`**. Verified `enable_doze v1.2` cold-boot seeded `11/11` UIDs, Pepper background accelerometer `+0s`, Gmail `+25s` sync jobs, zero new tombstones.
 - **Caught second half of `sUidOwnerMap == null` bug:** while unplugged with Battery Saver ON (`enable_datasaver=true`), `iptables` `bw_data_saver` flips to `REJECT` (`icmp-port-unreachable`) and `bw_happy_box` checks `HAPPY_BOX_MATCH` (`0x1`) in `map_netd_uid_owner_map` — blocking both `microG` (`10156`, `ECONNREFUSED` → `10m` overnight retry cycle) and `WhatsApp` (`10228`, breaking Round 3's Data Saver exemption).
