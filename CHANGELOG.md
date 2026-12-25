@@ -4,6 +4,13 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-25 — Battery Drain Round 5 & `enable_doze` `v1.3` (`HAPPY_BOX_MATCH` Fix)
+- Day-2 audit (`+18.56h` on battery / `+17.48h` screen-off) hit best-ever standby: **`0.44%/hr`** over 9h overnight (`0.32–0.36%/hr` quietest steps), **`0.91%/hr`** full-day screen-off avg (vs `1.27%/hr`), awake ratio halved (`25.0% → 12.1%`), Deep Doze **`95.6%`**. Verified `enable_doze v1.2` cold-boot seeded `11/11` UIDs, Pepper background accelerometer `+0s`, Gmail `+25s` sync jobs, zero new tombstones.
+- **Caught second half of `sUidOwnerMap == null` bug:** while unplugged with Battery Saver ON (`enable_datasaver=true`), `iptables` `bw_data_saver` flips to `REJECT` (`icmp-port-unreachable`) and `bw_happy_box` checks `HAPPY_BOX_MATCH` (`0x1`) in `map_netd_uid_owner_map` — blocking both `microG` (`10156`, `ECONNREFUSED` → `10m` overnight retry cycle) and `WhatsApp` (`10228`, breaking Round 3's Data Saver exemption).
+- Upgraded `scripts/build_bpf_doze_allow.py` & `magisk_modules/enable_doze/` to **`v1.3`** (`versionCode=103`, SHA-256 `2c384c5b...`): added `--happy` flag and updated `service.sh` to seed both `DOZABLE_MATCH` (`0x4`) for Doze-whitelisted UIDs and `HAPPY_BOX_MATCH` (`0x1`) for Data Saver-whitelisted UIDs (`12` entries total: `10156`/`10107`/`10192` = `0x5`, `10228` = `0x1`, remaining 8 = `0x4`).
+- Verified live under simulated **unplugged + Battery Saver ON + Deep Doze**: `10156` (microG) **OK** and logged in to `mtalk.google.com:5228` (`900s` heartbeat, zero `ECONNREFUSED`), `10228` (WhatsApp) **OK** awake / **BLOCKED** in Deep Doze, `10255` (Pepper) **BLOCKED** in both.
+- Updated `docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md` and `README.md`.
+
 ## 2026-12-24 — Battery Drain Round 4 & `enable_doze` `v1.2` (Deep Doze BPF Allowlist Fix)
 - Audited Round 3 delta (`+18.0h` on battery / `+15.8h` screen-off): overnight pure Deep Doze held at **`0.50–0.56%/hr`** (`95.1%` Deep Doze residency, `cycle_count=3`), quiet daytime idle **`0.59%/hr`**, and Telegram AP wakeups dropped `86 → +3` Wi-Fi / `16 → +0` mobile. Confirmed `qin_gestures` `v1.6` negligible (`~27s` CPU over `18h`) and WhatsApp's `XmppLifecycleWorker` still loops when awake regardless of Data Saver (pauses cleanly in Deep Doze overnight).
 - Restricted `RUN_ANY_IN_BACKGROUND` to `ignore` (flushed via `cmd appops write-settings`) for **Pepper Bank (`com.pepper.ldb`)** (`1h 13m` background accelerometer leak) and **Gmail (`com.google.android.gm`)** (cleanly registered on microG FCM, `74` pushes delivered).

@@ -164,3 +164,34 @@ Backup of OpenWrt original UCI files is on the router at `/root/backup_phone_wif
 - `map_netd_uid_owner_map` verified live: `11` entries (`iif=0`, `rule=0x4`).
 - Live `force-idle` ping test: `10107` **OK**, `10156` (microG) **OK**, `10212` (Etar) **OK**; `10228` (WhatsApp) **BLOCKED**, `10179` (SystemUI) **BLOCKED**.
 - Live `logcat` inside Deep Doze (with `10156` & `10212` seeded): microG connected and logged in to `mtalk.google.com:5228` in `0.57s`, scheduled its normal `900s` heartbeat, and delivered live WhatsApp & Telegram FCM pushes with **zero** `UnknownHostException` loops. *(Note: `InetDiagMessage` still resets the live TCP socket once per Deep Doze entry because `sUidOwnerMap` in Java remains `null`; microG now reconnects cleanly on the first attempt and stays connected.)*
+
+---
+
+## Round 5: Day-2 Results & Battery Saver `HAPPY_BOX_MATCH` Fix (`enable_doze` `v1.3`, 2026-12-25)
+
+### Overnight & Day-2 Measurements (`2026-12-24 20:03` → `2026-12-25 16:49`, `+18.56h` on battery / `+17.48h` screen-off)
+- **Overnight pure Deep Doze (`22:13 → 07:13`, 9h):** `74% → 70%` = **`0.44%/hr` avg** (quietest steps: **`0.32%/hr`** `00:20→03:28`, **`0.36%/hr`** `03:28→06:14` — **best recorded**).
+- **Screen-off average (full day):** **`0.91%/hr`** (`471 mAh` / `17.48h`, down from `1.27%/hr`).
+- **Screen-off awake ratio:** **`12.1%`** (halved from `25.0%`; baseline was `48%`). Deep Doze residency: **`95.6%`**.
+- **Cold-boot verified (`16:46` reboot):** `enable_doze v1.2` auto-seeded all `11/11` Doze-whitelisted UIDs, `mobile_data_always_on=0`, all 6 app restrictions intact, zero new tombstones.
+- **Pepper Bank (`com.pepper.ldb`):** `+0s` new background accelerometer (completely stopped).
+- **Gmail (`com.google.android.gm`):** `+25s` total `SyncManager` jobs over ~20h (`+1` Wi-Fi AP wakeup).
+- **microG `mcs.RECONNECT`:** dropped `196 → 17` events in Battery History (`HEARTBEAT` `0 → 4`), **but** still hit one `10m`-capped backoff cycle (`22:15 → 01:03`, ~2s each) right after unplugging.
+
+### Second Half of the `sUidOwnerMap == null` Bug Caught
+- Simulating **unplugged + Battery Saver ON (`low_power=1`)** revealed:
+  - Battery Saver's `enable_datasaver=true` switches `iptables` `bw_data_saver` to `-j REJECT --reject-with icmp-port-unreachable`.
+  - `bw_happy_box` checks `HAPPY_BOX_MATCH` (`0x1`) in `map_netd_uid_owner_map` via `prog_netd_skfilter_allowlist_xtbpf`.
+  - Because `sUidOwnerMap == null`, **no UID had bit `0x1`** — blocking **both** `microG` (`10156`, `ECONNREFUSED` on ports `5228`/`443`) **and** `WhatsApp` (`10228`, so Round 3's Data Saver exemption had never taken effect) whenever unplugged with Battery Saver ON, even outside Doze!
+
+### Fix Applied (`enable_doze` `v1.3`, `versionCode=103`)
+- Updated `scripts/build_bpf_doze_allow.py` (`bpf_doze_allow`, `2,095` bytes, SHA-256 `2c384c5bfcf22cbefcd85bba3feb7eb2f5dee5c42640414c8efb8c23ed29dcba`) to support `--happy` (ORs `HAPPY_BOX_MATCH = 0x1` while preserving existing bits).
+- Updated `magisk_modules/enable_doze/service.sh` to seed both:
+  - `DOZABLE_MATCH` (`0x4`) for all `system` + `user` Doze-whitelisted UIDs `>= 10000`.
+  - `HAPPY_BOX_MATCH` (`0x1`) for all Data Saver-whitelisted UIDs `>= 10000` (`cmd netpolicy list restrict-background-whitelist`: `10107`, `10156`, `10192`, `10228`).
+- Deployed live to `/data/adb/modules/enable_doze/` (`0755`, `u:object_r:system_file:s0`, LF endings); `map_netd_uid_owner_map` verified: `12` entries (`10107`/`10156`/`10192` = `0x5`, `10228` = `0x1`, remaining 8 Doze UIDs = `0x4`).
+
+### Live Verification (Simulated Unplugged + Battery Saver ON)
+- **Awake (`bw_data_saver=REJECT`):** `10156` (microG) **OK** (`107 ms`), `10228` (WhatsApp) **OK** (`101 ms`); `10212` (Etar) & `10255` (Pepper) blocked (`Destination Port Unreachable`).
+- **Inside Deep Doze (`DOZABLE_MATCH` + `bw_data_saver=REJECT`):** `10156` (microG) **OK** (`336 ms`); `10228` (WhatsApp) **BLOCKED** (`Operation not permitted`); `10212` & `10255` blocked.
+- **microG `logcat` inside unplugged Battery Saver + Deep Doze:** connected to `mtalk.google.com:5228`, activated SSL, scheduled `900s` heartbeat, and logged in with **zero** `ECONNREFUSED` or `UnknownHostException` errors. State restored cleanly (`unforce`, `low_power=0`, `battery reset`).

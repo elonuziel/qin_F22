@@ -20,13 +20,13 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
 ├── magisk_modules/
 │   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.6)
-│   ├── enable_doze/                   # Magisk whiteout + mobile_data_always_on=0 + BPF Doze allowlist (v1.2)
+│   ├── enable_doze/                   # Magisk whiteout + mobile_data_always_on=0 + BPF Doze/Data Saver allowlist (v1.3)
 │   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
 │   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
 ├── scripts/
 │   ├── patch_audiopolicy.py           # SHA-256-verified 3-byte patcher for libaudiopolicymanagerdefault.so
 │   ├── patch_sensors.py               # SHA-256-verified 6-branch patcher for sensors.mt6768.so
-│   ├── build_bpf_doze_allow.py        # Builds 2 KB static ARM64 bpf_doze_allow ELF for enable_doze v1.2
+│   ├── build_bpf_doze_allow.py        # Builds 2 KB static ARM64 bpf_doze_allow ELF for enable_doze v1.3
 │   └── build-local.ps1                # Local Windows builder/packager (POSIX zip paths)
 ├── docs/
 │   ├── 00-install-guide.md            # Start here: step-by-step install, why, verify & rollback
@@ -90,9 +90,9 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 
 ### 3. Standby Battery Drain Optimization (2.16%/hr → 0.87%/hr screen-off)
 - **Full write-up:** [docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md)
-- **Module:** `magisk_modules/enable_doze/` (`v1.2`, flashable zip built by GitHub Actions on `doze-v*` tags)
+- **Module:** `magisk_modules/enable_doze/` (`v1.3`, flashable zip built by GitHub Actions on `doze-v*` tags)
 - **Rollback script:** [docs/03-battery-drain/rollback.sh](docs/03-battery-drain/rollback.sh)
-- **Key fix:** `TrebleDisableAutoPowerModes.apk` completely disabled Doze and App Standby on DumberOS. Hiding it with a Magisk `c 0,0` whiteout node (`enable_doze`), compiling WhatsApp (`speed-profile`), trimming Doze whitelists, disabling always-on radio scans (and enforcing `mobile_data_always_on=0` on boot via `service.sh`), seeding `DOZABLE_MATCH` in `map_netd_uid_owner_map` for Doze-whitelisted UIDs via `bpf_doze_allow` (working around PHH's half-initialized `BpfNetMaps` on `4.19.191`), and tuning OpenWrt DTIM/RA intervals cut overnight screen-off drain by ~60% while keeping microG push working inside Deep Doze.
+- **Key fix:** `TrebleDisableAutoPowerModes.apk` completely disabled Doze and App Standby on DumberOS. Hiding it with a Magisk `c 0,0` whiteout node (`enable_doze`), compiling WhatsApp (`speed-profile`), trimming Doze whitelists, disabling always-on radio scans (and enforcing `mobile_data_always_on=0` on boot via `service.sh`), seeding `DOZABLE_MATCH` (`0x4`) + `HAPPY_BOX_MATCH` (`0x1`) in `map_netd_uid_owner_map` via `bpf_doze_allow` (working around PHH's half-initialized `BpfNetMaps` on `4.19.191`), and tuning OpenWrt DTIM/RA intervals cut overnight screen-off drain from `2.16%/hr` down to `~0.32–0.44%/hr` while keeping microG push working inside unplugged Battery Saver + Deep Doze.
 
 ### 4. Broken Virtual Fusion Sensors (`hide_broken_sensors` `v1.0`)
 - **Full write-up:** [docs/05-hide-broken-sensors.md](docs/05-hide-broken-sensors.md)

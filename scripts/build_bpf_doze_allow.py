@@ -4,19 +4,18 @@
 Why this exists:
   On DumberOS 21 / Android 14 (Linux 4.19.191), PHH's BpfNetMaps catch block
   leaves sUidOwnerMap == null after initBpfMaps() fails, while sConfigurationMap
-  stays non-null. Enabling Doze toggles DOZABLE_MATCH (0x4) in
-  /sys/fs/bpf/netd_shared/map_netd_configuration_map[0] against an empty
-  /sys/fs/bpf/netd_shared/map_netd_uid_owner_map, blocking every UID >= 10000
-  (including microG 10156 and SystemUI 10179) inside Deep Doze.
+  and iptables bw_data_saver still enforce firewall rules against an empty
+  /sys/fs/bpf/netd_shared/map_netd_uid_owner_map:
+    - DOZABLE_MATCH (0x4): blocks every UID >= 10000 inside Deep Doze.
+    - HAPPY_BOX_MATCH (0x1): blocks every UID >= 10000 whenever Battery Saver
+      (enable_datasaver=true) enables bw_data_saver (even outside Doze!).
 
 Usage on device (as root):
-  bpf_doze_allow <uid> [uid...]
+  bpf_doze_allow [--happy] <uid> [uid...]
 
-For each decimal UID argument:
-  1. Opens /sys/fs/bpf/netd_shared/map_netd_uid_owner_map via BPF_OBJ_GET.
-  2. Looks up existing UidOwnerValue { uint32_t iif; uint32_t rule; }.
-  3. ORs DOZABLE_MATCH (0x4) into rule (initializing iif=0, rule=0 if absent).
-  4. Writes the entry back via BPF_MAP_UPDATE_ELEM (BPF_ANY).
+Without --happy: ORs DOZABLE_MATCH (0x4) into each UID's rule.
+With --happy:    ORs HAPPY_BOX_MATCH (0x1) into each UID's rule.
+  (Only recognized as argv[1]; preserves existing iif/rule bits via lookup.)
 
 Exits 0 on success, 1 if BPF_OBJ_GET fails, 2 if any argument/update fails.
 """
@@ -36,14 +35,13 @@ SYS_BPF = 280
 BPF_MAP_LOOKUP_ELEM = 1
 BPF_MAP_UPDATE_ELEM = 2
 BPF_OBJ_GET = 7
-DOZABLE_MATCH = 0x4
 
 
 class Arm64:
     def __init__(self):
         self.code = bytearray()
         self.labels = {}
-        self.fixups = []  # (offset, label, kind)
+        self.fixups = []
 
     def emit(self, insn: int):
         self.code += struct.pack("<I", insn & 0xFFFFFFFF)
@@ -109,12 +107,11 @@ class Arm64:
     def cmp_x(self, rn: int, rm: int):
         self.emit(0xEB00001F | (rm << 16) | (rn << 5))
 
-    def orr_w_imm_4(self, rd: int, rn: int):
-        # ORR Wd, Wn, #4 (bitmask: N=0, immr=30, imms=0 -> 0x321e0000)
-        self.emit(0x321E0000 | (rn << 5) | rd)
+    def orr_w(self, rd: int, rn: int, rm: int):
+        # ORR Wd, Wn, Wm
+        self.emit(0x2A000000 | (rm << 16) | (rn << 5) | rd)
 
     def mul_w(self, rd: int, rn: int, rm: int):
-        # MADD Wd, Wn, Wm, WZR
         self.emit(0x1B007C00 | (rm << 16) | (rn << 5) | rd)
 
     def add_w(self, rd: int, rn: int, rm: int):
@@ -135,10 +132,6 @@ class Arm64:
         self.fixups.append((len(self.code), label, ("cbzw", rt)))
         self.emit(0)
 
-    def cbnz_w(self, rt: int, label: str):
-        self.fixups.append((len(self.code), label, ("cbnzw", rt)))
-        self.emit(0)
-
     def tbnz_x(self, rt: int, bit: int, label: str):
         self.fixups.append((len(self.code), label, ("tbnzx", rt, bit)))
         self.emit(0)
@@ -155,8 +148,6 @@ class Arm64:
                 insn = 0x14000000 | ((delta // 4) & 0x3FFFFFF)
             elif kind[0] == "cbzw":
                 insn = 0x34000000 | self._imm19(delta) | kind[1]
-            elif kind[0] == "cbnzw":
-                insn = 0x35000000 | self._imm19(delta) | kind[1]
             elif kind[0] == "tbnzx":
                 rt, bit = kind[1], kind[2]
                 b5 = (bit >> 5) & 1
@@ -167,8 +158,7 @@ class Arm64:
             struct.pack_into("<I", self.code, off, insn & 0xFFFFFFFF)
 
 
-# Conditions for B.cond
-EQ, NE, LT, HI = 0x0, 0x1, 0xB, 0x8
+EQ, NE, GE, HI = 0x0, 0x1, 0xA, 0x8
 
 
 def build_elf() -> bytes:
@@ -177,15 +167,33 @@ def build_elf() -> bytes:
     # On Linux arm64 _start: [sp] = argc, [sp+8] = argv[0], [sp+16] = argv[1]...
     a.ldr_x(19, 31, 0)       # x19 = argc
     a.add_imm(20, 31, 16)    # x20 = &argv[1]
-    a.sub_imm(31, 31, 256)   # stack frame: sp[0..127]=bpf_attr, sp[128]=key(u32), sp[136..143]=val(u32 iif, u32 rule)
-    a.mov_imm64(25, 0)       # x25 = exit code (0 = all ok)
+    a.sub_imm(31, 31, 256)   # sp[0..127]=bpf_attr, sp[128]=key(u32), sp[136..143]=val(iif, rule)
+    a.mov_imm64(25, 0)       # x25 = exit code (0 = ok)
+    a.mov_imm64(22, 1)       # x22 = arg index
+    a.mov_imm64(28, 4)       # w28 = bit mask (default DOZABLE_MATCH = 0x4)
 
-    # Zero bpf_attr helper
+    # Check if argc >= 2 and argv[1] starts with "--happy\0" (checks '-', '-', 'h')
+    a.cmp_x(22, 19)
+    a.b_cond(GE, "done")
+    a.ldr_x(9, 20, 0)
+    a.ldrb(10, 9, 0)
+    a.cmp_w_imm(10, ord("-"))
+    a.b_cond(NE, "open_map")
+    a.ldrb(10, 9, 1)
+    a.cmp_w_imm(10, ord("-"))
+    a.b_cond(NE, "open_map")
+    a.ldrb(10, 9, 2)
+    a.cmp_w_imm(10, ord("h"))
+    a.b_cond(NE, "open_map")
+    a.mov_imm64(28, 1)       # w28 = HAPPY_BOX_MATCH (0x1)
+    a.add_imm(20, 20, 8)     # advance past "--happy"
+    a.add_imm(22, 22, 1)     # i = 2
+
     def zero_attr():
         for off in range(0, 48, 8):
             a.str_x(31, 31, off)
 
-    # Open uid_owner_map via BPF_OBJ_GET
+    a.label("open_map")
     zero_attr()
     a.mov_imm64(9, BASE + DATA_OFF)
     a.str_x(9, 31, 0)
@@ -197,24 +205,22 @@ def build_elf() -> bytes:
     a.tbnz_x(0, 63, "fail_open")
     a.mov_reg(21, 0)         # x21 = map_fd
 
-    # Iterate i = 1 .. argc-1
-    a.mov_imm64(22, 1)       # x22 = arg index
-    a.mov_imm64(26, 10)      # w26 = constant 10
+    a.mov_imm64(26, 10)      # w26 = 10
     a.label("arg_loop")
-    a.cmp_x(22, 19)          # if i >= argc -> done
-    a.b_cond(0xA, "done")    # B.GE
+    a.cmp_x(22, 19)
+    a.b_cond(GE, "done")
 
     a.ldr_x(23, 20, 0)       # x23 = argv[i]
-    a.add_imm(20, 20, 8)     # advance argv ptr
-    a.mov_imm64(24, 0)       # w24 = parsed uid
+    a.add_imm(20, 20, 8)
+    a.mov_imm64(24, 0)       # w24 = uid
     a.mov_imm64(27, 0)       # w27 = digit count
 
     a.label("parse_loop")
-    a.ldrb(9, 23, 0)         # w9 = *p
+    a.ldrb(9, 23, 0)
     a.cbz_w(9, "parse_done")
     a.sub_w_imm(9, 9, ord("0"))
     a.cmp_w_imm(9, 9)
-    a.b_cond(HI, "bad_arg")  # unsigned > 9
+    a.b_cond(HI, "bad_arg")
     a.mul_w(24, 24, 26)
     a.add_w(24, 24, 9)
     a.add_imm(27, 27, 1)
@@ -226,13 +232,12 @@ def build_elf() -> bytes:
     a.b("next_arg")
 
     a.label("parse_done")
-    a.cbz_w(27, "bad_arg")   # empty string
+    a.cbz_w(27, "bad_arg")
 
-    # Store key=uid, zero value={iif=0, rule=0}
     a.str_w(24, 31, 128)
     a.str_x(31, 31, 136)
 
-    # BPF_MAP_LOOKUP_ELEM (ignore -ENOENT; value stays 0 if not found)
+    # BPF_MAP_LOOKUP_ELEM to preserve existing iif/rule bits
     zero_attr()
     a.str_w(21, 31, 0)
     a.add_imm(9, 31, 128); a.str_x(9, 31, 8)
@@ -246,14 +251,14 @@ def build_elf() -> bytes:
     a.b("apply_bit")
 
     a.label("lookup_miss")
-    a.str_x(31, 31, 136)     # ensure {iif=0, rule=0}
+    a.str_x(31, 31, 136)
 
     a.label("apply_bit")
-    a.ldr_w(9, 31, 140)      # w9 = rule
-    a.orr_w_imm_4(9, 9)      # w9 |= DOZABLE_MATCH (0x4)
+    a.ldr_w(9, 31, 140)
+    a.orr_w(9, 9, 28)        # rule |= mask (0x4 default, 0x1 with --happy)
     a.str_w(9, 31, 140)
 
-    # BPF_MAP_UPDATE_ELEM (flags = BPF_ANY = 0)
+    # BPF_MAP_UPDATE_ELEM (BPF_ANY = 0)
     zero_attr()
     a.str_w(21, 31, 0)
     a.add_imm(9, 31, 128); a.str_x(9, 31, 8)
@@ -286,33 +291,16 @@ def build_elf() -> bytes:
     total_size = DATA_OFF + len(MAP_PATH)
     buf = bytearray(total_size)
     buf[0:4] = b"\x7fELF"
-    buf[4] = 2  # ELFCLASS64
-    buf[5] = 1  # ELFDATA2LSB
-    buf[6] = 1  # EV_CURRENT
+    buf[4] = 2
+    buf[5] = 1
+    buf[6] = 1
     struct.pack_into(
         "<HHIQQQIHHHHHH", buf, 16,
-        2,                  # ET_EXEC
-        183,                # EM_AARCH64
-        1,                  # EV_CURRENT
-        BASE + CODE_OFF,    # e_entry
-        64,                 # e_phoff
-        0,                  # e_shoff
-        0,                  # e_flags
-        64,                 # e_ehsize
-        56,                 # e_phentsize
-        1,                  # e_phnum
-        0, 0, 0,
+        2, 183, 1, BASE + CODE_OFF, 64, 0, 0, 64, 56, 1, 0, 0, 0,
     )
     struct.pack_into(
         "<IIQQQQQQ", buf, 64,
-        1,                  # PT_LOAD
-        7,                  # PF_R | PF_W | PF_X
-        0,                  # p_offset
-        BASE,               # p_vaddr
-        BASE,               # p_paddr
-        total_size,         # p_filesz
-        total_size,         # p_memsz
-        0x1000,             # p_align
+        1, 7, 0, BASE, BASE, total_size, total_size, 0x1000,
     )
     buf[CODE_OFF:CODE_OFF + len(a.code)] = a.code
     buf[DATA_OFF:DATA_OFF + len(MAP_PATH)] = MAP_PATH
