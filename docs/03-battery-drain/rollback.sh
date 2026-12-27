@@ -34,7 +34,11 @@ cmd netpolicy remove restrict-background-whitelist 10228 2>/dev/null || true
 echo "Restoring Round 4 app restrictions (2026-12-24)..."
 cmd appops set com.pepper.ldb RUN_ANY_IN_BACKGROUND default
 cmd appops set com.google.android.gm RUN_ANY_IN_BACKGROUND default
+
+echo "Restoring Round 6 app restrictions & Data Saver whitelist (2026-12-27)..."
+cmd appops set com.microsoft.skydrive RUN_ANY_IN_BACKGROUND default
 cmd appops write-settings 2>/dev/null || true
+cmd netpolicy remove restrict-background-whitelist 10151 2>/dev/null || true
 
 echo "Note: WhatsApp AOT compilation (speed-profile) is harmless and resets automatically on next app update."
 echo "Optional manual revert for WhatsApp dexopt: cmd package compile -m verify -f com.whatsapp"

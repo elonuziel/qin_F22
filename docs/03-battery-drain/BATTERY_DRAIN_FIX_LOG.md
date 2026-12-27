@@ -195,3 +195,43 @@ Backup of OpenWrt original UCI files is on the router at `/root/backup_phone_wif
 - **Awake (`bw_data_saver=REJECT`):** `10156` (microG) **OK** (`107 ms`), `10228` (WhatsApp) **OK** (`101 ms`); `10212` (Etar) & `10255` (Pepper) blocked (`Destination Port Unreachable`).
 - **Inside Deep Doze (`DOZABLE_MATCH` + `bw_data_saver=REJECT`):** `10156` (microG) **OK** (`336 ms`); `10228` (WhatsApp) **BLOCKED** (`Operation not permitted`); `10212` & `10255` blocked.
 - **microG `logcat` inside unplugged Battery Saver + Deep Doze:** connected to `mtalk.google.com:5228`, activated SSL, scheduled `900s` heartbeat, and logged in with **zero** `ECONNREFUSED` or `UnknownHostException` errors. State restored cleanly (`unforce`, `low_power=0`, `battery reset`).
+
+---
+
+## Round 6: Day-4 Audit, Secondary AP DHCP Flapping, Aperture Leak & FakeStore `HAPPY_BOX_MATCH` (2026-12-27)
+
+### Measurements (`dumpsys batterystats`, `2026-12-26 09:15` → `2026-12-27 20:47`, `1d 4h 0m` on battery)
+- **Battery hardware:** Healthy (`charge_full=2946000 uAh`, `health=Good`, `cycle_count=4`, `24.6°C`, USB charging at `34%`).
+- **Raw screen-off avg:** `1,149 mAh` (`39%`) over `23h 30m` = **`1.66%/hr`** (`48.9 mAh/hr`), skewed upward vs Round 5 (`0.91%/hr`) by:
+  - **Screen-off audio/BT:** Metrolist (`1h 16m` audio, `38m 47s` wakelock) + AntennaPod (`35m 38s` audio, `26m 25s` wakelock) + `bt_drv` (`1h 12m`), draining `5.5–5.7%/hr` during playback steps.
+  - **Cellular OOS:** `11h 02m` (**`39.5%`**) out of service (`ccmni_md1` `51m 30s`, `ttyC0` `43m 43s`, `CCIF_AP_DATA` `21m 11s` / `1,425×`).
+  - **Force reboot (`reboot,longkey`) at `15:37`:** Instant fuel-gauge jump **`60% → 53%`** (`-7%` across boot).
+  - **Secondary Wi-Fi AP DHCP-failure flapping post-reboot (`15:37 → 20:45`, `3.76h` on Wi-Fi):**
+    - `wlan0` wakeups: `140/hr` (pre-reboot) → **`369/hr`** (`1,388` in `3.76h`).
+    - `WLAN timeout` aborts: `14.5/hr` (pre) → **`108/hr`** (`406`, **7.4× higher**).
+    - `DhcpClient.wlan0.KICK`: `14` → **`54`**; `EVENT_PROVISIONING_TIMEOUT`: `2` → **`10`**; `IpReachabilityMonitor.wlan0`: `0` → **`20`**.
+    - `WifiBlocklistMonitor` blocklisted a single 2.4 GHz `<SECONDARY_SSID>` BSSID (`2437 MHz`, `TYPE_OPEN`, different OUI from the working 5 GHz `<SECONDARY_SSID>` APs) **3×** with `REASON_DHCP_FAILURE` (`17:42` 5m, `18:12` 10m, `20:00` 20m), causing all 4 post-reboot microG reconnect bursts (`25` `RECONNECT`s, `4.87/hr` vs `1.14/hr` pre-reboot).
+    - Quiet Deep-Doze 1% steps: `0.62–0.95%/hr` (clean `<HOME_SSID>` Wi-Fi pre-reboot), `1.32–1.64%/hr` (cell), `1.23–1.66%/hr` (`18:46–20:10` post-reboot Wi-Fi, `726` `wlan0` wakes / `147` `WLAN timeout`s in `84m`).
+- **Verified healthy across `15:37` reboot:**
+  - `enable_doze v1.3`: `TrebleDisableAutoPowerModes.apk` hidden, `mLightEnabled=true`, `mDeepEnabled=true`, `mAppIdleEnabled=true`, all 6 scan/radio settings `0` (`ccmni0` DOWN, `ccmni1` IMS/VoLTE UP).
+  - `microG` (`0.3.19.252432`, updated `2026-12-27 01:36`, UID `10156`): `gcm_learnt_wifi=900000`, `gcm_learnt_mobile=900000`; reconnected to `mtalk.google.com:5228` in `~1.0s` while unplugged with `low_power=1` (`20:44:00`), `274` pre-reboot + `103` post-reboot GCM pushes, zero `UnknownHostException` loops.
+  - `com.pepper.ldb`: `ignore` (`3s` CPU, `0s` sensors); `com.google.android.gm`: `ignore` (`36s` sync, `5` mobile AP wakeups); `org.telegram.messenger`: `ignore` (`6m 56s` `KeepAliveJob`, `21` mobile AP wakeups); `com.qin.gestures` `v1.6`: `78s` total CPU (`Sensor 27` cleanly unregisters on screen-off); `hide_broken_sensors` `v1.0`: `11/11` sensors healthy; zero new tombstones since `2026-12-19`.
+- **Remaining app-level findings:**
+  - `org.lineageos.aperture` (`u0a165`): background Accelerometer leak returned (`1h 55m 8s` background `Sensor 1` vs `9m 4s` foreground camera) after being reverted to `default` in Round 1.
+  - `com.whatsapp` (`u0a228`): `1h 44m 18s` `SystemJobService` partial wakelock (`40.4%` of all `4h 18m` partial wakelocks), `4h 40m 51s` job time, `404` mobile AP wakeups, `40–44` `+job/hr`; `XmppLifecycleWorker` still loops every ~30s when awake (Deep Doze still contains it: only `10 / 1,219` `+job` starts ran in `device_idle=full`).
+  - `com.google.android.gms` (`u0a156`): `34m 32s` background GPS (`24m 9s` blamed realtime, `41×`; `68` `+gps` events pre-reboot vs `3` post-reboot), likely tied to `semanticlocationhistory` / Maps/Waze/Moovit polling.
+  - `com.android.vending` (`u0a151`, updated `01:36` to `0.3.19.52225`): logged `ECONNREFUSED` on `play-fe.googleapis.com:443` around `20:45:17–23` because UID `10151` was not in `HAPPY_BOX_MATCH`.
+
+### Changes Applied
+
+| # | Target | Action | Before | After | Rollback |
+|---|--------|--------|--------|-------|----------|
+| 10a | Aperture (`org.lineageos.aperture`) | `RUN_ANY_IN_BACKGROUND` | `default` (`allow`) (`1h 55m` background accel leak) | `ignore` (persisted via `cmd appops write-settings`) | `cmd appops set org.lineageos.aperture RUN_ANY_IN_BACKGROUND default` |
+| 10b | OneDrive (`com.microsoft.skydrive`) | `RUN_ANY_IN_BACKGROUND` | `default` (`allow`) (`6m 58s` CPU in `28h`, active in `top`) | `ignore` (persisted via `cmd appops write-settings`) | `cmd appops set com.microsoft.skydrive RUN_ANY_IN_BACKGROUND default` |
+| 10c | FakeStore (`com.android.vending`, `10151`) | Data Saver whitelist + `HAPPY_BOX_MATCH` (`0x1`) | Not in `restrict-background-whitelist`; blocked by `bw_data_saver` under Battery Saver | Added `10151` to `restrict-background-whitelist` (`10107 10151 10156 10192 10228`) and seeded `--happy 10151` live (auto-reseeded on boot by `enable_doze` v1.3 `service.sh`; **not** added to Doze whitelist) | `cmd netpolicy remove restrict-background-whitelist 10151` |
+
+### Post-Apply Verification (2026-12-27 21:01 IST)
+- `cmd appops get org.lineageos.aperture RUN_ANY_IN_BACKGROUND` → `ignore`; `com.microsoft.skydrive` → `ignore`; both verified present in `/data/system/appops.xml`.
+- Zero active Aperture/OneDrive sensors in `dumpsys sensorservice`.
+- `cmd netpolicy list restrict-background-whitelist` → `10107 10151 10156 10192 10228`; `bpf_doze_allow --happy 10151` exited `0`.
+- **Open follow-ups:** disable auto-connect on `<SECONDARY_SSID>` (or block its broken 2.4 GHz AP if managed), audit microG's `34.5m` background GPS, and check whether updating WhatsApp (`2.27.1.71`, `2026-12-20`) clears the awake `XmppLifecycleWorker` loop.

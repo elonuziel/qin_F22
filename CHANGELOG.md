@@ -4,6 +4,13 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-27 — Battery Drain Round 6 (Secondary AP DHCP Audit, Aperture Leak & FakeStore `HAPPY_BOX_MATCH`)
+- Audited live `dumpsys batterystats` (`1d 4h 0m` on battery, `cycle_count=4`, `health=Good`): confirmed `enable_doze` v1.3 (`DOZABLE_MATCH` + `HAPPY_BOX_MATCH`), `microG` `0.3.19.252432` (updated `01:36`, `15m` learnt heartbeats, `~1.0s` reconnect under Battery Saver), `hide_broken_sensors` (`11/11`), `qin_gestures` v1.6 (`78s` CPU), and all Round 3–4 restrictions held cleanly across the `15:37` `reboot,longkey` force-reboot.
+- Explained raw screen-off jump (`0.91%/hr → 1.66%/hr`): screen-off audio/BT (`89m`), cellular OOS (`39.5%`), `-7%` fuel-gauge jump on force-reboot (`60% → 53%`), and a single misconfigured 2.4 GHz `<SECONDARY_SSID>` AP blocklisted `3×` with `REASON_DHCP_FAILURE` (drove `7.4×` `WLAN timeout` aborts and all 4 post-reboot microG reconnect bursts).
+- Re-restricted `org.lineageos.aperture` (`1h 55m` background Accelerometer leak) and restricted `com.microsoft.skydrive` (`RUN_ANY_IN_BACKGROUND: ignore`, persisted to `/data/system/appops.xml` via `cmd appops write-settings`).
+- Added `com.android.vending` / FakeStore (`10151`) to `restrict-background-whitelist` and seeded `HAPPY_BOX_MATCH` (`0x1`) live via `bpf_doze_allow --happy 10151` (auto-persists on boot via `enable_doze` v1.3 `service.sh`; stays blocked in Deep Doze).
+- Updated `docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md` and `docs/03-battery-drain/rollback.sh` (SSIDs redacted).
+
 ## 2026-12-25 — `power_lock_in_call` Magisk Module (`v1.0`, In-Call Power Button Locks)
 - Root-caused why the red `POWER` button hung up / rejected calls even with `mIncallPowerBehavior=sleep`: DumberOS hardcodes `if (telecom != null && interactive && (isRinging() || isInCall())) endCall()` in `PhoneWindowManager.interceptPowerKeyDown()` (`services.jar` `classes2.dex`, `code_off=0x45f414`).
 - Added `scripts/patch_services_power.py` and `magisk_modules/power_lock_in_call/` (`v1.0`, `versionCode=100`, zip packaged locally to `_local_cloud_backup/releases/qin_f22_power_lock_in_call_v1.0.zip`, `3.3 KB`, zero system binaries redistributed): patches `classes2.dex+0x45f454` (`38001500` → `28150000`, `goto -> 0x002d; nop`) to skip `endCall()` for **both active and incoming ringing calls**, updates DEX Adler-32/SHA-1 and ZIP CRC-32s, verifies stock (`900706d4...`) and patched (`a1e5a3a8...`) SHA-256s plus ART `dex2oat64 --compiler-filter=verify`, and whiteouts the 6 stale `/system/framework/oat/arm64/services.{art,odex,vdex}` (+ `.fsv_meta`) files.
