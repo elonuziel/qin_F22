@@ -53,9 +53,12 @@ public final class QinGesturesService extends AccessibilityService {
     private volatile BufferedWriter mDaemonWriter;
     private final Object mWriterLock = new Object();
 
-    // Foreground package tracking for Speed Dial scope
+    // Foreground package tracking for Speed Dial scope & Per-App Auto Zoom-Out
     private String mHomePackage = "com.android.launcher3";
     private String mForegroundPackage = "";
+    private final Set<String> mAutoZoomPackages = new LinkedHashSet<>();
+    private int mAppliedAutoZoomDpi = 0;
+    private final Runnable mResetAutoZoomRunnable = () -> setAutoZoomDpi(0);
 
     // Hardware key long-press state
     private boolean mKeyHeld = false;
@@ -94,6 +97,8 @@ public final class QinGesturesService extends AccessibilityService {
             } else if (Prefs.ACTION_CONFIG_CHANGED.equals(action)) {
                 if (mRotationController != null) mRotationController.onConfigChanged();
                 if (mAppLockController != null) mAppLockController.onConfigChanged();
+                reloadAutoZoomPackages();
+                updateAutoZoomForPackage(mForegroundPackage, true);
                 pushConfigAndFallback();
                 if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
                     sendDaemonLine("TRUST_SYNC");
@@ -106,6 +111,10 @@ public final class QinGesturesService extends AccessibilityService {
                 Prefs.detectingKey = true;
             } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 if (mAppLockController != null) mAppLockController.onScreenOff();
+                mHandler.removeCallbacks(mResetAutoZoomRunnable);
+                if (mAppliedAutoZoomDpi != 0) {
+                    setAutoZoomDpi(0);
+                }
                 updateEnvironment();
             } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                 updateEnvironment();
@@ -168,6 +177,7 @@ public final class QinGesturesService extends AccessibilityService {
         mCr = getContentResolver();
 
         resolveHomePackage();
+        reloadAutoZoomPackages();
 
         mRotationController = new RotationButtonController(this);
         mRotationController.start();
@@ -232,6 +242,7 @@ public final class QinGesturesService extends AccessibilityService {
         if (mAppLockController != null) {
             mAppLockController.onForegroundPackage(pkg);
         }
+        updateAutoZoomForPackage(pkg, false);
     }
 
     @Override
@@ -390,6 +401,10 @@ public final class QinGesturesService extends AccessibilityService {
     @Override
     public void onDestroy() {
         cancelHeldKey();
+        mHandler.removeCallbacks(mResetAutoZoomRunnable);
+        if (mAppliedAutoZoomDpi != 0) {
+            setAutoZoomDpi(0);
+        }
         Prefs.serviceRunning = false;
         Prefs.daemonConnected = false;
         Prefs.daemonMode = "disconnected";
@@ -419,6 +434,51 @@ public final class QinGesturesService extends AccessibilityService {
             mRotationController.onEnvironmentChanged(interactive, locked);
         }
         pushConfigAndFallback();
+    }
+
+    private void reloadAutoZoomPackages() {
+        mAutoZoomPackages.clear();
+        mAutoZoomPackages.addAll(Prefs.getAutoZoomPackages(this));
+    }
+
+    private boolean isIgnoredZoomTransient(String pkg) {
+        return pkg.contains("permissioncontroller")
+                || pkg.equals("com.android.settings.intelligence")
+                || pkg.contains("inputmethod")
+                || pkg.contains("tt9")
+                || pkg.equals("com.google.android.tts")
+                || pkg.equals(getPackageName());
+    }
+
+    private void updateAutoZoomForPackage(String pkg, boolean immediate) {
+        if (pkg == null || pkg.isEmpty() || isIgnoredZoomTransient(pkg)) return;
+        boolean interactive = (mPm == null) || mPm.isInteractive();
+        boolean unlocked = (mKm == null) || !mKm.isKeyguardLocked();
+        if (!interactive || !unlocked) {
+            mHandler.removeCallbacks(mResetAutoZoomRunnable);
+            if (mAppliedAutoZoomDpi != 0) setAutoZoomDpi(0);
+            return;
+        }
+        if (Prefs.isAutoZoomEnabled(this) && mAutoZoomPackages.contains(pkg)) {
+            mHandler.removeCallbacks(mResetAutoZoomRunnable);
+            int targetDpi = Prefs.getAutoZoomDpi(this);
+            setAutoZoomDpi(targetDpi == 320 ? 0 : targetDpi);
+        } else {
+            mHandler.removeCallbacks(mResetAutoZoomRunnable);
+            if (mAppliedAutoZoomDpi == 0) return;
+            if (immediate) {
+                setAutoZoomDpi(0);
+            } else {
+                // Short debounce avoids double flicker during brief Recents peeks
+                mHandler.postDelayed(mResetAutoZoomRunnable, 400L);
+            }
+        }
+    }
+
+    private void setAutoZoomDpi(int dpi) {
+        if (dpi == mAppliedAutoZoomDpi) return;
+        mAppliedAutoZoomDpi = dpi;
+        sendDaemonLine("DENSITY " + dpi);
     }
 
     private void sendDaemonLine(final String msg) {
@@ -556,8 +616,14 @@ public final class QinGesturesService extends AccessibilityService {
                     mHandler.post(() -> {
                         boolean interactive = (mPm == null) || mPm.isInteractive();
                         boolean unlocked = (mKm == null) || !mKm.isKeyguardLocked();
-                        if (interactive && unlocked && mAppLockController != null) {
-                            mAppLockController.onTopPackageFromDaemon(topPkg);
+                        if (interactive && unlocked) {
+                            if (mAppLockController != null) {
+                                mAppLockController.onTopPackageFromDaemon(topPkg);
+                            }
+                            if (!topPkg.isEmpty() && !isIgnoredZoomTransient(topPkg)) {
+                                mForegroundPackage = topPkg;
+                                updateAutoZoomForPackage(topPkg, true);
+                            }
                         }
                     });
                 } else if (line.equals("PING")) {

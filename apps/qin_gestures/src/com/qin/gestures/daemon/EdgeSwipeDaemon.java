@@ -44,6 +44,9 @@ public final class EdgeSwipeDaemon {
     private static volatile String sLastTrustSig = "";
     private static final Object sTrustLock = new Object();
 
+    private static volatile int sAppliedDensityDpi = 0;
+    private static final Object sDensityLock = new Object();
+
     private static volatile boolean sEdgeEnabled = true;
     private static volatile int sEdgeLeftPx = 48;
     private static volatile int sEdgeRightPx = 48;
@@ -112,6 +115,9 @@ public final class EdgeSwipeDaemon {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try { receiver.dispose(); } catch (Throwable ignored) {}
             try { activeMonitor.dispose(); } catch (Throwable ignored) {}
+            if (sAppliedDensityDpi != 0) {
+                applyDisplayDensity(0);
+            }
         }));
 
         Looper.loop();
@@ -142,6 +148,9 @@ public final class EdgeSwipeDaemon {
                         new Thread(() -> syncTrustDbIfChanged(true), "QinTrustSync").start();
                     } else if (line.equals("GET_TOP")) {
                         new Thread(EdgeSwipeDaemon::sendTopPackage, "QinTopCheck").start();
+                    } else if (line.startsWith("DENSITY ")) {
+                        final String dpiStr = line.substring(8).trim();
+                        new Thread(() -> handleSetDensity(dpiStr), "QinDensitySet").start();
                     }
                 }
             } catch (Throwable ignored) {
@@ -285,6 +294,37 @@ public final class EdgeSwipeDaemon {
         } finally {
             if (p != null) {
                 try { p.destroy(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static void handleSetDensity(String dpiStr) {
+        try {
+            int dpi = Integer.parseInt(dpiStr);
+            if (dpi != 0 && (dpi < 180 || dpi > 320)) return;
+            if (dpi == 320) dpi = 0;
+            applyDisplayDensity(dpi);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void applyDisplayDensity(int dpi) {
+        synchronized (sDensityLock) {
+            if (dpi == sAppliedDensityDpi) return;
+            Process p = null;
+            try {
+                String[] cmd = (dpi == 0)
+                        ? new String[]{"/system/bin/wm", "density", "reset"}
+                        : new String[]{"/system/bin/wm", "density", String.valueOf(dpi)};
+                p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+                int rc = p.waitFor();
+                if (rc == 0) {
+                    sAppliedDensityDpi = dpi;
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (p != null) {
+                    try { p.destroy(); } catch (Throwable ignored) {}
+                }
             }
         }
     }

@@ -44,6 +44,8 @@ public final class MainActivity extends Activity {
     private TextView mStatusDaemon;
     private TextView mStatusProtected;
     private Button mRelockPolicyBtn;
+    private TextView mStatusAutoZoom;
+    private Button mAutoZoomDpiBtn;
     private TextView mTimeoutLabel;
     private TextView mEdgeWidthLabel;
     private TextView mCornerSizeLabel;
@@ -154,6 +156,27 @@ public final class MainActivity extends Activity {
         lockTip.setPadding(0, dp(2), 0, 0);
         lockCard.addView(lockTip);
         root.addView(lockCard);
+
+        // Per-App Auto Zoom-Out card
+        LinearLayout zoomCard = makeCard();
+        zoomCard.addView(makeSectionTitle("Per-App Auto Zoom-Out"));
+        zoomCard.addView(makeSwitch("Enable auto zoom-out", Prefs.isAutoZoomEnabled(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_AUTO_ZOOM_ENABLED, checked).apply();
+            notifyConfigChanged();
+            refreshStatus();
+        }));
+        mStatusAutoZoom = makeText("", 11, false);
+        mStatusAutoZoom.setAlpha(0.8f);
+        mStatusAutoZoom.setPadding(0, dp(2), 0, dp(4));
+        zoomCard.addView(mStatusAutoZoom);
+        zoomCard.addView(makeButton("Choose zoomed-out apps…", v -> showAutoZoomAppsPicker()));
+        mAutoZoomDpiBtn = makeButton("", v -> showAutoZoomDpiPicker());
+        zoomCard.addView(mAutoZoomDpiBtn);
+        TextView zoomTip = makeText("Switches display density cleanly while selected apps are open (keeps font scale 1.28× and restores 320 dpi on exit).", 10, false);
+        zoomTip.setAlpha(0.65f);
+        zoomTip.setPadding(0, dp(2), 0, 0);
+        zoomCard.addView(zoomTip);
+        root.addView(zoomCard);
 
         // Multi-key long-press bindings card
         LinearLayout bindCard = makeCard();
@@ -664,6 +687,59 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private void showAutoZoomAppsPicker() {
+        final List<AssistantHelper.Choice> apps = AssistantHelper.queryLaunchableApps(this);
+        final java.util.Set<String> selected = new java.util.LinkedHashSet<>(Prefs.getAutoZoomPackages(this));
+        final String[] pkgs = new String[apps.size()];
+        final String[] labels = new String[apps.size()];
+        final boolean[] checked = new boolean[apps.size()];
+        for (int i = 0; i < apps.size(); i++) {
+            AssistantHelper.Choice c = apps.get(i);
+            String pkg = c.value.startsWith(Prefs.PREFIX_APP)
+                    ? c.value.substring(Prefs.PREFIX_APP.length()) : c.value;
+            pkgs[i] = pkg;
+            labels[i] = c.label;
+            checked[i] = selected.contains(pkg);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Zoomed-out apps")
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    if (isChecked) {
+                        selected.add(pkgs[which]);
+                    } else {
+                        selected.remove(pkgs[which]);
+                    }
+                })
+                .setPositiveButton("Save", (dialog, which) -> {
+                    Prefs.saveAutoZoomPackages(this, selected);
+                    notifyConfigChanged();
+                    refreshStatus();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showAutoZoomDpiPicker() {
+        final int[] values = {213, 240, 260, 280};
+        String[] labels = new String[values.length];
+        int current = Prefs.getAutoZoomDpi(this);
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) {
+            labels[i] = Prefs.getAutoZoomDpiLabel(values[i]);
+            if (values[i] == current) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Zoom level (per-app)")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.get(this).edit().putInt(Prefs.KEY_AUTO_ZOOM_DPI, values[which]).apply();
+                    updateLabels();
+                    notifyConfigChanged();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void showRelockPolicyPicker() {
         final long[] values = {0L, 30_000L, 60_000L, 300_000L, -1L};
         String[] labels = new String[values.length];
@@ -687,6 +763,9 @@ public final class MainActivity extends Activity {
     private void updateLabels() {
         if (mRelockPolicyBtn != null) {
             mRelockPolicyBtn.setText("Relock: " + Prefs.getRelockLabel(Prefs.getAppLockRelockMs(this)));
+        }
+        if (mAutoZoomDpiBtn != null) {
+            mAutoZoomDpiBtn.setText("Zoom level: " + Prefs.getAutoZoomDpiLabel(Prefs.getAutoZoomDpi(this)));
         }
         if (mCornerAssistBtn != null) {
             mCornerAssistBtn.setText("Assistant: " + AssistantHelper.getDisplayLabel(this, Prefs.getCornerAssistant(this)));
@@ -728,6 +807,20 @@ public final class MainActivity extends Activity {
                     }
                     mStatusProtected.setText(sb.toString());
                 }
+            }
+        }
+        if (mStatusAutoZoom != null) {
+            java.util.Set<String> zpkgs = Prefs.getAutoZoomPackages(this);
+            if (zpkgs.isEmpty()) {
+                mStatusAutoZoom.setText("Zoomed apps: none selected");
+            } else {
+                StringBuilder sb = new StringBuilder("Zoomed apps: ");
+                int i = 0;
+                for (String pkg : zpkgs) {
+                    if (i++ > 0) sb.append(", ");
+                    sb.append(AssistantHelper.getDisplayLabel(this, Prefs.PREFIX_APP + pkg));
+                }
+                mStatusAutoZoom.setText(sb.toString());
             }
         }
     }

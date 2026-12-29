@@ -4,6 +4,21 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-29 — `qin_gestures` `v1.7` (Per-App Auto Zoom-Out) & `services.jar` `sw481dp` Zoom-Out Fix
+- **Root-caused why some buttons are unreachable / clipped (e.g., Better Rail `com.betterrail`) even after tapping Recents → "Zoom out screen":**
+  - DumberOS's stock display (`640×960` @ `320 dpi` = `sw320dp w320dp h452dp`, `smll`, `font_scale=1.28`) overflows non-scrollable modals (e.g., Better Rail's `מידע על הנסיעה` dialog).
+  - Recents → **Zoom out screen** (`com.android.quickstep.util.DisplayDensityUtils.toggleTaskDensity`) only calls `WindowContainerTransaction.setDensityDpi(task.token, 213)`.
+  - **Bug #1 (`services.jar`):** `TaskFragment.computeConfigResourceOverrides()` (`classes3.dex`, `code_off=0x146d50`) clamped recomputed `screenWidthDp` (`481`) and `screenHeightDp` (`679`) right back down to `Math.min(..., parentConfig)` = `320×452 dp` and left `smallestScreenWidthDp=320` on fullscreen tasks.
+  - **Bug #2 (AOSP split-brain density):** Even after fixing `sw481dp w481dp h679dp` and restarting Better Rail's process, `ProcessRecord.compat` stayed `{320dpi always-compat}`, `DisplayManagerService` / `Display.getRealMetrics()` stayed `320 dpi` (`2.0×`), and `StatusBar` stayed `56 px` while `android:dimen/status_bar_height` (`28.0dp`) resolved to `37 px` inside the zoomed task — causing React Native clipping (`חד`/`עכ`/`חישוב`), header icons (`…`/`★`/`→`) overlapping the status bar, and a blank route list.
+  - Confirmed via controlled test that **consistent `wm density 213` + `font_scale=1.28`** (keeping the normal font scale!) renders every Better Rail screen cleanly with zero clipping and all 5 route cards visible.
+- **Applied `services.jar` `sw481dp` fix (for native Android apps using Recents → Zoom out screen):**
+  - Added reproducible patcher `scripts/patch_services_zoom.py` (3 sites in `classes3.dex`: `0x146fc6`, `0x146ffe`, `0x147090`) layered on top of `power_lock_in_call` `v1.0` (`a1e5a3a8...` → `e4bf0830...`), verified with ART `dex2oat64 --compiler-filter=verify` and cold-booted cleanly (`0` `VerifyError`/`FATAL`, `power_lock_in_call` preserved).
+  - Kept the pre-zoom-fix `services.jar` backup at **`/data/adb/services_pre_zoom.jar.bak`** (`a1e5a3a8...`).
+  - **Rollback (to `power_lock_in_call` v1.0 without zoom patch):** copy `/data/adb/services_pre_zoom.jar.bak` back to `/data/adb/modules/power_lock_in_call/system/framework/services.jar`, clear `/data/dalvik-cache/arm64/system@framework@services.jar@classes.*`, and reboot. (Remove/disable `power_lock_in_call` to revert fully to stock `900706d4...`.)
+- **Implemented Per-App Auto Zoom-Out in `qin_gestures` `v1.7`** (`versionCode=8`, Magisk module `v1.7` / `versionCode=107`, zero ROM-file modifications — safe across future ROM updates):
+  - Added `Per-App Auto Zoom-Out` card in `MainActivity` with enable toggle (`auto_zoom_enabled`), multi-choice app picker (`auto_zoom_packages_json`), and DPI level picker (`213` default / `240` / `260` / `280`).
+  - `QinGesturesService` tracks foreground apps (ignoring transient dialogs/permission prompts/IMEs, `400 ms` exit debounce to avoid Recents-peek flicker, resets on screen-off/service-destroy/uninstall) and sends `DENSITY <dpi>` / `DENSITY 0` over loopback IPC to `EdgeSwipeDaemon`, which runs `/system/bin/wm density <dpi>` / `reset` while keeping `font_scale=1.28` untouched.
+
 ## 2026-12-27 — Battery Drain Round 6 (Secondary AP DHCP Audit, Aperture Leak & FakeStore `HAPPY_BOX_MATCH`)
 - Audited live `dumpsys batterystats` (`1d 4h 0m` on battery, `cycle_count=4`, `health=Good`): confirmed `enable_doze` v1.3 (`DOZABLE_MATCH` + `HAPPY_BOX_MATCH`), `microG` `0.3.19.252432` (updated `01:36`, `15m` learnt heartbeats, `~1.0s` reconnect under Battery Saver), `hide_broken_sensors` (`11/11`), `qin_gestures` v1.6 (`78s` CPU), and all Round 3–4 restrictions held cleanly across the `15:37` `reboot,longkey` force-reboot.
 - Explained raw screen-off jump (`0.91%/hr → 1.66%/hr`): screen-off audio/BT (`89m`), cellular OOS (`39.5%`), `-7%` fuel-gauge jump on force-reboot (`60% → 53%`), and a single misconfigured 2.4 GHz `<SECONDARY_SSID>` AP blocklisted `3×` with `REASON_DHCP_FAILURE` (drove `7.4×` `WLAN timeout` aborts and all 4 post-reboot microG reconnect bursts).

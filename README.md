@@ -19,7 +19,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 ├── apps/
 │   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
 ├── magisk_modules/
-│   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.6)
+│   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.7)
 │   ├── enable_doze/                   # Magisk whiteout + mobile_data_always_on=0 + BPF Doze/Data Saver allowlist (v1.3)
 │   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
 │   ├── power_lock_in_call/            # Magisk in-place services.jar patcher so Power always locks during calls (v1.0)
@@ -28,6 +28,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   ├── patch_audiopolicy.py           # SHA-256-verified 3-byte patcher for libaudiopolicymanagerdefault.so
 │   ├── patch_sensors.py               # SHA-256-verified 6-branch patcher for sensors.mt6768.so
 │   ├── patch_services_power.py        # SHA-256-verified patcher disabling Power-button endCall() in services.jar
+│   ├── patch_services_zoom.py         # SHA-256-verified TaskFragment.computeConfigResourceOverrides() zoom-out fix
 │   ├── check-gsi-compat.ps1           # Offline compatibility checker for newer DumberOS GSI images (.img/.img.gz)
 │   ├── build_bpf_doze_allow.py        # Builds 2 KB static ARM64 bpf_doze_allow ELF for enable_doze v1.3
 │   └── build-local.ps1                # Local Windows builder/packager (POSIX zip paths)
@@ -80,7 +81,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - Removed DumberOS's `-18 dB` software attenuation (`/metadata/phh/disable_tel_earpiece`) and raised `SpeechVol_AudioParam.xml` speaker top step from `-4 dB` to `0 dB` (`+22 dB` total vs stock DumberOS!).
 - **Gotcha:** Unlock user 0 once after reboot before tapping **Record** (Android CE storage requirement).
 
-### 2. Tilt-to-Rotate Button, Edge-Back Gestures, Assistant Triggers, Speed Dial & Protected App Lock (`v1.6`)
+### 2. Tilt-to-Rotate Button, Edge-Back Gestures, Assistant Triggers, Speed Dial, Protected App Lock & Per-App Auto Zoom-Out (`v1.7`)
 - **Full write-up:** [docs/02-rotation-and-edge-back.md](docs/02-rotation-and-edge-back.md)
 - **Source & Module:** `apps/qin_gestures/` + `magisk_modules/qin_gestures/`
 - **Root cause:** DumberOS's `SystemUI.apk` compiles `NavigationBarControllerImpl.createNavigationBar(...)` to a no-op stub, which kills **both** the floating rotate button **and** SystemUI's `EdgeBackGestureHandler` (and prevents Launcher3 corner-assistant gestures). Additionally, Launcher3's **Hidden & protected apps** lock only runs inside Launcher3's UI, so notifications, deep links, share intents, Recents, and direct unlocks bypass it.
@@ -91,6 +92,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - Multi-button keypad long-press bindings (apps, assistants, contacts, numbers; short presses replay cleanly).
   - Number-key `0–9` speed dial (Home screen only by default, or everywhere except Dialer).
   - OS-wide **Protected App Lock** with a built-in app picker (`applock_manual_json`), synchronous `TYPE_ACCESSIBILITY_OVERLAY` shield, `BiometricPrompt`, configurable relock policy, and optional Launcher3 `trust_apps_db` sync (off by default to avoid double prompts).
+  - **Per-App Auto Zoom-Out** (`auto_zoom_packages_json`) for apps like Better Rail that break under DumberOS's split-brain per-task `213 dpi` override: cleanly toggles `wm density 213` (configurable `213`/`240`/`260`/`280`) only while selected apps are open (keeping `font_scale=1.28`) and resets to `320 dpi` on exit/screen-off.
 
 ### 3. Standby Battery Drain Optimization (2.16%/hr → 0.87%/hr screen-off)
 - **Full write-up:** [docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md)

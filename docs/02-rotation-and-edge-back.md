@@ -381,3 +381,44 @@ A SHA-256-verified Magisk module that patches a copy of the device's own `/syste
 
 ### Rollback
 Remove/disable the **`power_lock_in_call`** Magisk module and reboot (`uninstall.sh` clears any `/data/dalvik-cache/arm64/system@framework@services.jar@classes.*` artifacts so stock `services.odex` is restored).
+
+---
+
+## 2026-12-29 — Zoom Out Screen Fix (`services.jar` `sw481dp`) & `qin_gestures` `v1.7` Per-App Auto Zoom-Out
+
+### Problem
+On DumberOS's stock display (`640×960` @ `320 dpi` = `sw320dp w320dp h452dp`, `smll`, `font_scale=1.28`), modern apps with non-scrollable modals (e.g., **Better Rail**, `com.betterrail`) clip or hide buttons off-screen (e.g., `מידע על הנסיעה`). Tapping Recents → **Zoom out screen** (`com.android.quickstep.util.DisplayDensityUtils.toggleTaskDensity`) did not fix Better Rail — instead it clipped text (`חדש` → `חד`, `עכשיו` → `עכ`, `חישוב מסלול` → `חישוב`), slid header buttons (`…`, `★`, `→`) under the `56 px` status bar, and rendered a blank route list.
+
+### Root Cause
+1. **`DisplayDensityUtils.toggleTaskDensity(int taskId)`** (`TrebuchetQuickStep.apk`, `classes8.dex`) computes `zoomedDpi = Math.round(320 * 2.0f / 3.0f) = 213` and calls `WindowContainerTransaction.setDensityDpi(task.token, 213)`.
+2. **`TaskFragment.computeConfigResourceOverrides()`** (`services.jar` → `classes3.dex`, `code_off=0x146d50`):
+   - `0x146fc6` (`0133`): clamped recomputed `screenWidthDp` (`481`) back to `Math.min(481, 320) = 320`.
+   - `0x146ffe` (`014f`): clamped recomputed `screenHeightDp` (`679`) back to `Math.min(679, 452) = 452`.
+   - `0x147090` (`0198`): only recomputed `smallestScreenWidthDp` for embedded multi-window tasks, leaving fullscreen zoomed-out tasks at `sw320dp`.
+3. **AOSP split-brain density (cannot be solved per-task alone):** even after fixing `sw481dp w481dp h679dp` and restarting Better Rail's process, `ProcessRecord.compat` stayed `{320dpi always-compat}`, `DisplayManagerService` / `Display.getRealMetrics()` stayed `320 dpi` (`2.0×`), and `StatusBar` stayed `56 px` while `android:dimen/status_bar_height` (`28.0dp`) resolved to `37 px` inside the zoomed task. Controlled comparison proved **global `wm density 213` + `font_scale=1.28`** renders Better Rail cleanly with zero clipping and all 5 route cards visible.
+
+### Fixes Applied
+
+1. **`services.jar` `sw481dp` patch (`scripts/patch_services_zoom.py`)** — layered on top of `power_lock_in_call` `v1.0` (`a1e5a3a8...` → `e4bf0830...`) for native Android apps using Recents → **Zoom out screen**:
+   - `classes3.dex+0x146fc6`: `38080b00` → `280b0000` (skip `Math.min` width clamp)
+   - `classes3.dex+0x146ffe`: `38080b00` → `280b0000` (skip `Math.min` height clamp)
+   - `classes3.dex+0x147090`: check `inOutConfig.densityDpi != 0` so `smallestScreenWidthDp = Math.min(screenWidthDp, screenHeightDp)`
+   - Verified with `/apex/com.android.art/bin/dex2oat64 --compiler-filter=verify` and cold-booted cleanly (`e4bf0830...`, zero `VerifyError`/`FATAL`).
+   - Pre-zoom backup saved at **`/data/adb/services_pre_zoom.jar.bak`** (`a1e5a3a8...`).
+
+2. **`qin_gestures` `v1.7` — Per-App Auto Zoom-Out** (fixes React Native / split-brain apps like Better Rail while keeping the rest of the phone at comfortable `320 dpi` / `font_scale=1.28`, with zero ROM-file modifications):
+   - UI card in `MainActivity → Per-App Auto Zoom-Out`: enable switch, multi-choice app picker (`auto_zoom_packages_json`), and zoom level picker (`213` default / `240` / `260` / `280` dpi).
+   - `QinGesturesService` tracks foreground apps (ignoring transient dialogs/permission prompts/IMEs, `400 ms` exit debounce, resets on screen-off / `onDestroy()` / `uninstall.sh`) and sends `DENSITY <dpi>` / `DENSITY 0` over loopback IPC to `EdgeSwipeDaemon`, which invokes `/system/bin/wm density <dpi>` / `reset`.
+
+### Rollback & Future ROM Updates
+- **Revert `services.jar` zoom patch only** (keep `power_lock_in_call` `v1.0`):
+  ```sh
+  cp /data/adb/services_pre_zoom.jar.bak /data/adb/modules/power_lock_in_call/system/framework/services.jar
+  chmod 0644 /data/adb/modules/power_lock_in_call/system/framework/services.jar
+  chcon u:object_r:system_file:s0 /data/adb/modules/power_lock_in_call/system/framework/services.jar
+  rm -f /data/dalvik-cache/arm64/system@framework@services.jar@classes.*
+  reboot
+  ```
+- **Revert to stock `services.jar` (`900706d4...`):** disable or remove **`power_lock_in_call`** in Magisk and reboot.
+- **Before flashing a newer DumberOS GSI:** run `scripts/check-gsi-compat.ps1 -ImagePath <new.img>` and disable `power_lock_in_call` before updating if `services.jar` changed. `qin_gestures` `v1.7` modifies no ROM files and survives ROM updates safely.
+- **Reset display density manually (if ever needed):** `wm density reset` (`font_scale` is never modified).

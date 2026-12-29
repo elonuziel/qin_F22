@@ -68,6 +68,11 @@ public final class Prefs {
     public static final String KEY_APPLOCK_MANUAL_JSON = "applock_manual_json";
     public static final String KEY_APPLOCK_SYNC_LAUNCHER3 = "applock_sync_launcher3";
 
+    public static final String KEY_AUTO_ZOOM_ENABLED = "auto_zoom_enabled";
+    public static final String KEY_AUTO_ZOOM_DPI = "auto_zoom_dpi";
+    public static final String KEY_AUTO_ZOOM_PACKAGES_JSON = "auto_zoom_packages_json";
+    public static final int DEFAULT_AUTO_ZOOM_DPI = 213;
+
     public static volatile boolean serviceRunning = false;
     public static volatile boolean daemonConnected = false;
     public static volatile String daemonMode = "disconnected";
@@ -259,6 +264,31 @@ public final class Prefs {
 
     public static boolean isAppLockSyncLauncher3(Context ctx) {
         return get(ctx).getBoolean(KEY_APPLOCK_SYNC_LAUNCHER3, false);
+    }
+
+    public static boolean isAutoZoomEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_AUTO_ZOOM_ENABLED, true);
+    }
+
+    public static int getAutoZoomDpi(Context ctx) {
+        int v = get(ctx).getInt(KEY_AUTO_ZOOM_DPI, DEFAULT_AUTO_ZOOM_DPI);
+        return Math.max(180, Math.min(320, v));
+    }
+
+    public static String getAutoZoomDpiLabel(int dpi) {
+        if (dpi == 213) return "213 dpi (67%, max room)";
+        if (dpi == 240) return "240 dpi (75%, balanced)";
+        if (dpi == 260) return "260 dpi (81%, slight zoom)";
+        if (dpi == 280) return "280 dpi (87%, subtle)";
+        return dpi + " dpi";
+    }
+
+    public static Set<String> getAutoZoomPackages(Context ctx) {
+        return readPkgSet(get(ctx), KEY_AUTO_ZOOM_PACKAGES_JSON);
+    }
+
+    public static void saveAutoZoomPackages(Context ctx, Set<String> pkgs) {
+        writePkgSet(get(ctx), KEY_AUTO_ZOOM_PACKAGES_JSON, pkgs);
     }
 
     public static Set<String> getManualProtectedPackages(Context ctx) {
