@@ -1,5 +1,6 @@
 # Local private/large backups (upload this folder to private cloud, NEVER git)
 /_local_cloud_backup/
+/f22.zip/
 
 # Separate upstream tool clone
 /mtkclient/
