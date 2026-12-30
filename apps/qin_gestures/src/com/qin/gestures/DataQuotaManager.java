@@ -385,7 +385,7 @@ public final class DataQuotaManager {
             conn.setUseCaches(false);
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             if (token != null && !token.isEmpty()) {
-                conn.setRequestProperty("X-Quota-Token", token);
+                conn.setRequestProperty("Authorization", "Bearer " + token);
             }
             byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
             conn.setFixedLengthStreamingMode(bytes.length);
