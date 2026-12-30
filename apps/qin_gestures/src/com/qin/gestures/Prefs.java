@@ -98,6 +98,10 @@ public final class Prefs {
     public static final String KEY_QUOTA_LAST_ERROR = "quota_last_error";
     public static final String KEY_QUOTA_LAST_NOTIF_CYCLE = "quota_last_notif_cycle";
     public static final String KEY_QUOTA_LAST_NOTIF_TIER = "quota_last_notif_tier";
+    public static final String KEY_QUOTA_CELL_SOURCE = "quota_cell_source";
+    public static final String KEY_QUOTA_DAEMON_CELL_CYCLE = "quota_daemon_cell_cycle";
+    public static final String KEY_QUOTA_DAEMON_CELL_RX = "quota_daemon_cell_rx";
+    public static final String KEY_QUOTA_DAEMON_CELL_TX = "quota_daemon_cell_tx";
     public static final String DEFAULT_QUOTA_ROUTER_URL = "http://192.168.1.1/cgi-bin/sim-quota";
     public static final long DEFAULT_QUOTA_BYTES = 100_000_000_000L;
     public static final int DEFAULT_QUOTA_RESET_DAY = 2;

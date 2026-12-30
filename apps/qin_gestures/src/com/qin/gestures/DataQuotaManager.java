@@ -32,6 +32,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Calendar;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -50,6 +52,12 @@ public final class DataQuotaManager {
 
     private static final AtomicBoolean sSyncing = new AtomicBoolean(false);
     private static final Handler sMain = new Handler(Looper.getMainLooper());
+    private static volatile CellQueryRequester sCellRequester;
+    private static volatile CountDownLatch sCellLatch;
+
+    public interface CellQueryRequester {
+        void requestCellStats(String cycleStart);
+    }
 
     public interface Callback {
         void onComplete(boolean ok, String message);
@@ -85,6 +93,7 @@ public final class DataQuotaManager {
         public final String nextReset;
         public final long lastSyncMs;
         public final String lastError;
+        public final String cellSource;
 
         Snapshot(SharedPreferences sp) {
             this.hasRouterData = sp.getBoolean(Prefs.KEY_QUOTA_HAS_DATA, false);
@@ -106,7 +115,22 @@ public final class DataQuotaManager {
             this.nextReset = sp.getString(Prefs.KEY_QUOTA_NEXT_RESET, "");
             this.lastSyncMs = sp.getLong(Prefs.KEY_QUOTA_LAST_SYNC_MS, 0L);
             this.lastError = sp.getString(Prefs.KEY_QUOTA_LAST_ERROR, "");
+            this.cellSource = sp.getString(Prefs.KEY_QUOTA_CELL_SOURCE, "");
         }
+    }
+
+    public static void setCellQueryRequester(CellQueryRequester requester) {
+        sCellRequester = requester;
+    }
+
+    public static void onDaemonCellStats(Context ctx, String cycle, long rx, long tx) {
+        Prefs.get(ctx).edit()
+                .putString(Prefs.KEY_QUOTA_DAEMON_CELL_CYCLE, cycle)
+                .putLong(Prefs.KEY_QUOTA_DAEMON_CELL_RX, Math.max(0L, rx))
+                .putLong(Prefs.KEY_QUOTA_DAEMON_CELL_TX, Math.max(0L, tx))
+                .apply();
+        CountDownLatch latch = sCellLatch;
+        if (latch != null) latch.countDown();
     }
 
     private DataQuotaManager() {}
@@ -210,12 +234,51 @@ public final class DataQuotaManager {
             try {
                 int resetDay = sp.getInt(Prefs.KEY_QUOTA_RESET_DAY, Prefs.DEFAULT_QUOTA_RESET_DAY);
                 CycleWindow cyc = currentCycle(resetDay);
-                long[] mobile = hasUsageAccess(app) ? readMobileUsage(app, cyc.startMs) : null;
+
+                // Refresh persistent /proc/net/dev cellular counter from root daemon
+                // (works around DumberOS BpfNetMaps swapActiveStatsMap EINVAL returning 0 MB)
+                CellQueryRequester req = sCellRequester;
+                if (req != null && Prefs.daemonConnected) {
+                    CountDownLatch latch = new CountDownLatch(1);
+                    sCellLatch = latch;
+                    try {
+                        req.requestCellStats(cyc.startDate);
+                        latch.await(1500L, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException ignored) {
+                    } finally {
+                        sCellLatch = null;
+                    }
+                }
+
+                long[] mobile = null;
+                String cellSource = "";
+                if (hasUsageAccess(app)) {
+                    long[] ns = readMobileUsage(app, cyc.startMs);
+                    if (ns != null && (ns[0] + ns[1]) > 0L) {
+                        mobile = ns;
+                        cellSource = "netstats";
+                    }
+                }
+                if (mobile == null) {
+                    String dc = sp.getString(Prefs.KEY_QUOTA_DAEMON_CELL_CYCLE, "");
+                    if (cyc.startDate.equals(dc)) {
+                        mobile = new long[]{
+                                Math.max(0L, sp.getLong(Prefs.KEY_QUOTA_DAEMON_CELL_RX, 0L)),
+                                Math.max(0L, sp.getLong(Prefs.KEY_QUOTA_DAEMON_CELL_TX, 0L))
+                        };
+                        cellSource = "kernel";
+                    }
+                }
+                if (mobile == null && hasUsageAccess(app)) {
+                    mobile = readMobileUsage(app, cyc.startMs);
+                    if (mobile != null) cellSource = "netstats";
+                }
                 if (mobile != null) {
                     sp.edit()
                             .putLong(Prefs.KEY_QUOTA_PHONE_RX, mobile[0])
                             .putLong(Prefs.KEY_QUOTA_PHONE_TX, mobile[1])
                             .putLong(Prefs.KEY_QUOTA_PHONE_BYTES, mobile[0] + mobile[1])
+                            .putString(Prefs.KEY_QUOTA_CELL_SOURCE, cellSource)
                             .apply();
                 }
 
@@ -225,7 +288,7 @@ public final class DataQuotaManager {
                     return;
                 }
                 if (mobile == null) {
-                    msg = "Needs Usage Access";
+                    msg = "Waiting for cell stats";
                     sp.edit().putString(Prefs.KEY_QUOTA_LAST_ERROR, msg).apply();
                     return;
                 }

@@ -37,12 +37,16 @@ import java.util.regex.Pattern;
 public final class EdgeSwipeDaemon {
     private static final int PORT = 47621;
     private static final String TRUST_DB_PATH = "/data/data/com.android.launcher3/databases/trust_apps_db";
+    private static final String CELL_STATS_PATH = "/data/adb/qin_cell_stats.state";
     private static final Pattern PKG_PATTERN = Pattern.compile("^[a-zA-Z0-9._]+$");
+    private static final Pattern CYCLE_PATTERN = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
     private static final Pattern TOP_ACT_PATTERN = Pattern.compile(
             "(?:topResumedActivity|mResumedActivity|ResumedActivity|mFocusedApp)=ActivityRecord\\{[^}]*\\bu0\\s+([a-zA-Z0-9._]+)/");
 
     private static volatile String sLastTrustSig = "";
     private static final Object sTrustLock = new Object();
+    private static final Object sCellLock = new Object();
+    private static int sHeartbeatTick = 0;
 
     private static volatile int sAppliedDensityDpi = 0;
     private static final Object sDensityLock = new Object();
@@ -108,6 +112,9 @@ public final class EdgeSwipeDaemon {
                 if (sInteractive && sUnlocked && sWriter != null) {
                     new Thread(() -> syncTrustDbIfChanged(false), "QinTrustWatch").start();
                 }
+                if ((++sHeartbeatTick % 12) == 0) {
+                    new Thread(() -> updateAndSendCellStats(null, false), "QinCellTick").start();
+                }
                 h.postDelayed(this, 5000);
             }
         }, 5000);
@@ -151,6 +158,9 @@ public final class EdgeSwipeDaemon {
                     } else if (line.startsWith("DENSITY ")) {
                         final String dpiStr = line.substring(8).trim();
                         new Thread(() -> handleSetDensity(dpiStr), "QinDensitySet").start();
+                    } else if (line.startsWith("CELL_QUERY")) {
+                        final String reqCycle = line.length() > 10 ? line.substring(10).trim() : "";
+                        new Thread(() -> updateAndSendCellStats(reqCycle, true), "QinCellQuery").start();
                     }
                 }
             } catch (Throwable ignored) {
@@ -206,6 +216,149 @@ public final class EdgeSwipeDaemon {
             }
             Runtime.getRuntime().exec(new String[]{"input", "keyevent", String.valueOf(keyCode)});
         } catch (Throwable ignored) {}
+    }
+
+    private static void updateAndSendCellStats(String requestedCycle, boolean sendReply) {
+        synchronized (sCellLock) {
+            try {
+                long[] cur = readCellularDevBytes();
+                long curRx = cur[0];
+                long curTx = cur[1];
+                long curBtime = readBootTimeSec();
+
+                String savedCycle = "";
+                long rxTotal = 0L, txTotal = 0L, savedBtime = 0L, lastRx = 0L, lastTx = 0L;
+                boolean hasState = false;
+                File f = new File(CELL_STATS_PATH);
+                if (f.exists()) {
+                    try (BufferedReader br = new BufferedReader(
+                            new InputStreamReader(new java.io.FileInputStream(f), StandardCharsets.UTF_8))) {
+                        String line = br.readLine();
+                        if (line != null) {
+                            String[] parts = line.trim().split("\\s+");
+                            if (parts.length >= 6 && CYCLE_PATTERN.matcher(parts[0]).matches()) {
+                                savedCycle = parts[0];
+                                rxTotal = Math.max(0L, Long.parseLong(parts[1]));
+                                txTotal = Math.max(0L, Long.parseLong(parts[2]));
+                                savedBtime = Long.parseLong(parts[3]);
+                                lastRx = Math.max(0L, Long.parseLong(parts[4]));
+                                lastTx = Math.max(0L, Long.parseLong(parts[5]));
+                                hasState = true;
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+
+                String cycle = (requestedCycle != null && CYCLE_PATTERN.matcher(requestedCycle).matches())
+                        ? requestedCycle
+                        : (hasState ? savedCycle : defaultCycleStartDate(2));
+
+                boolean changed = false;
+                if (!hasState) {
+                    // Seed with current boot's metered cellular traffic so first run isn't 0
+                    rxTotal = curRx;
+                    txTotal = curTx;
+                    savedBtime = curBtime;
+                    lastRx = curRx;
+                    lastTx = curTx;
+                    savedCycle = cycle;
+                    changed = true;
+                } else if (!cycle.equals(savedCycle)) {
+                    // New billing cycle: start fresh from current baseline
+                    rxTotal = 0L;
+                    txTotal = 0L;
+                    savedBtime = curBtime;
+                    lastRx = curRx;
+                    lastTx = curTx;
+                    savedCycle = cycle;
+                    changed = true;
+                } else if (curBtime > 0L && curBtime != savedBtime) {
+                    // Rebooted since last sample: add entire new-boot counter
+                    rxTotal += curRx;
+                    txTotal += curTx;
+                    savedBtime = curBtime;
+                    lastRx = curRx;
+                    lastTx = curTx;
+                    changed = true;
+                } else {
+                    long drx = (curRx >= lastRx) ? (curRx - lastRx) : curRx;
+                    long dtx = (curTx >= lastTx) ? (curTx - lastTx) : curTx;
+                    if (drx > 0L || dtx > 0L) {
+                        rxTotal += drx;
+                        txTotal += dtx;
+                        lastRx = curRx;
+                        lastTx = curTx;
+                        changed = true;
+                    }
+                }
+
+                if (changed) {
+                    File tmp = new File(CELL_STATS_PATH + ".tmp");
+                    String out = savedCycle + " " + rxTotal + " " + txTotal + " "
+                            + savedBtime + " " + lastRx + " " + lastTx + "\n";
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
+                        fos.write(out.getBytes(StandardCharsets.UTF_8));
+                    }
+                    tmp.renameTo(f);
+                }
+
+                if (sendReply) {
+                    sendLine("CELL " + savedCycle + " " + rxTotal + " " + txTotal);
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /**
+     * Sums RX/TX bytes across metered MediaTek cellular interfaces from /proc/net/dev.
+     * Excludes ccmni1 (IMS/VoLTE, unmetered) and ccmni-lan.
+     */
+    private static long[] readCellularDevBytes() {
+        long rx = 0L, tx = 0L;
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new java.io.FileInputStream("/proc/net/dev"), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                int colon = line.indexOf(':');
+                if (colon <= 0) continue;
+                String iface = line.substring(0, colon).trim();
+                if (!iface.startsWith("ccmni") || "ccmni-lan".equals(iface) || "ccmni1".equals(iface)) {
+                    continue;
+                }
+                String[] cols = line.substring(colon + 1).trim().split("\\s+");
+                if (cols.length >= 9) {
+                    rx += Math.max(0L, Long.parseLong(cols[0]));
+                    tx += Math.max(0L, Long.parseLong(cols[8]));
+                }
+            }
+        } catch (Throwable ignored) {}
+        return new long[]{rx, tx};
+    }
+
+    private static long readBootTimeSec() {
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new java.io.FileInputStream("/proc/stat"), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.startsWith("btime ")) {
+                    return Long.parseLong(line.substring(6).trim());
+                }
+            }
+        } catch (Throwable ignored) {}
+        return 0L;
+    }
+
+    private static String defaultCycleStartDate(int resetDay) {
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        java.util.Calendar start = java.util.Calendar.getInstance();
+        if (now.get(java.util.Calendar.DAY_OF_MONTH) < resetDay) {
+            start.add(java.util.Calendar.MONTH, -1);
+        }
+        start.set(java.util.Calendar.DAY_OF_MONTH, resetDay);
+        return String.format(Locale.US, "%04d-%02d-%02d",
+                start.get(java.util.Calendar.YEAR),
+                start.get(java.util.Calendar.MONTH) + 1,
+                start.get(java.util.Calendar.DAY_OF_MONTH));
     }
 
     private static void syncTrustDbIfChanged(boolean force) {

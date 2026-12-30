@@ -236,6 +236,7 @@ public final class QinGesturesService extends AccessibilityService {
         }
 
         startLoopbackServer();
+        DataQuotaManager.setCellQueryRequester(cycle -> sendDaemonLine("CELL_QUERY " + cycle));
         updateEnvironment();
         if (DataQuotaManager.isOnWifi(this)) {
             mHandler.postDelayed(mWifiQuotaSyncRunnable, 3000L);
@@ -629,7 +630,20 @@ public final class QinGesturesService extends AccessibilityService {
                         if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
                             sendDaemonLine("TRUST_SYNC");
                         }
+                        int rd = Prefs.get(QinGesturesService.this)
+                                .getInt(Prefs.KEY_QUOTA_RESET_DAY, Prefs.DEFAULT_QUOTA_RESET_DAY);
+                        sendDaemonLine("CELL_QUERY " + DataQuotaManager.currentCycle(rd).startDate);
                     });
+                } else if (line.startsWith("CELL ")) {
+                    String[] p = line.split(" ");
+                    if (p.length >= 4) {
+                        try {
+                            String cycle = p[1].trim();
+                            long rx = Long.parseLong(p[2].trim());
+                            long tx = Long.parseLong(p[3].trim());
+                            DataQuotaManager.onDaemonCellStats(QinGesturesService.this, cycle, rx, tx);
+                        } catch (Throwable ignored) {}
+                    }
                 } else if (line.startsWith("TRUST ")) {
                     String csv = line.substring(6).trim();
                     final Set<String> pkgs = new LinkedHashSet<>();

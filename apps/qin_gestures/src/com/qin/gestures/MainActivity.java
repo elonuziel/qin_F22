@@ -924,6 +924,9 @@ public final class MainActivity extends Activity {
             StringBuilder detail = new StringBuilder();
             detail.append("Router: ").append(DataQuotaManager.fmtBytes(s.routerBytes))
                     .append(" · Phone (cell): ").append(DataQuotaManager.fmtBytes(s.phoneBytes));
+            if ("kernel".equals(s.cellSource)) {
+                detail.append(" [kernel]");
+            }
             if (s.offsetBytes != 0L) {
                 detail.append(" · Offset: ").append(DataQuotaManager.fmtSignedBytes(s.offsetBytes));
             }
