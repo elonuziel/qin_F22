@@ -4,6 +4,21 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-30 — `bpf_netmaps_fix` `v2.0` (`BpfNetMaps` Init + Native `NetworkStats` Fix, Step A + B)
+- **Full write-up:** [docs/06-bpf-netmaps-stats-bug.md](docs/06-bpf-netmaps-stats-bug.md).
+- **Root cause confirmed via live ARM64 syscall probes:** This `4.19.191` kernel rejects `BPF_MAP_UPDATE_ELEM` with `-EINVAL (-22)` for every `BPF_MAP_TYPE_ARRAY` index `>= 1` (even on fresh temp maps; index `0` and `HASH` maps work). That caused `BpfNetMaps.initBpfMaps()` to abort before opening the remaining 5 BPF maps (leaving `sUidOwnerMap`, `sUidPermissionMap`, `sCookieTagMap`, `sDataSaverEnabledMap`, and `sIngressDiscardMap` `null`) and caused `swapActiveStatsMap()` to fail on every poll (`0 MB` *Settings → Mobile data usage*, empty `UID stats`/`UID tag stats`, continuous `EINVAL` spam).
+- **Step A (`v1.0`, verified live on cold boot):**
+  - Added `scripts/patch_service_connectivity.py` and `magisk_modules/bpf_netmaps_fix/` (SHA-256-pinned in-place patch, live `dex2oat64 --compiler-filter=verify`, OAT whiteouts in `/system/framework/oat/arm64/`, `dalvik-cache` / `apexdata/com.android.art/dalvik-cache` cleanup, rollback flag `/data/adb/bpf_netmaps_fix.disable`).
+  - `BpfNetMaps.initBpfMaps()` (`dex+0x6e924`): `goto -> 0x024; nop` (skips `updateEntry(1, 0)`); `BpfNetMaps.swapActiveStatsMap()` (`dex+0x6f468`): `return-void; nop`.
+  - Verified all 6 BPF maps initialize natively (including work-profile `20xxx` UIDs and `sUidPermissionMap`), `0` `dumpsys connectivity trafficcontroller` exceptions, and `0` `EINVAL` logcat errors.
+  - Updated `magisk_modules/enable_doze/service.sh` (and deployed live) to skip `bpf_doze_allow` when `bpf_netmaps_fix` `v1.0` (`c3cd52e0...`) or `v2.0` (`c6524285...`) is active, keeping `bpf_doze_allow` strictly as fallback.
+- **Step B (`v2.0`, verified live on cold boot):**
+  - Added `scripts/patch_libnetworkstats.py` and upgraded `magisk_modules/bpf_netmaps_fix/` to `v2.0` (supports upgrading from stock or `v1.0`, paired all-or-nothing bind mount over `/apex/com.android.tethering/`, preserves `u:object_r:system_file:s0` and `u:object_r:system_lib_file:s0`).
+  - `libnetworkstats.so` (`parseBpfNetworkStatsDetail`): `0x02721c` `b #0x27228` (always reads `sStatsMapA`), `0x0272f8` `b #0x2738c` (skips `BpfMap::clear()`, returns `0`). Patched SHA-256: `ee02186dd302309b604951bb4ed6335518546b3dbc136c8462288e619eacb865`.
+  - `service-connectivity.jar` (`NetworkStatsFactory.readNetworkStatsDetail()` @ `dex+0xc0532`): `iput-object v3, v7, mPersistSnapshot; nop; nop; nop` (replaces cumulative snapshot instead of `combineAllValues()`). Patched SHA-256: `c6524285561cca8c12d362e5ede73a3ff695f60826fb780b17645c9300ca42b6`.
+  - Verified live: `Xt stats` (`824,636 B`) vs `UID stats` (`824,202 B`) = 99.95% match; `UID tag stats` (`358,840 B`); post-poll `wlan0` cumulative `Xt = 3,377,886 B` vs `UID = 3,359,099 B` vs `mStatsMapA = 3,375,428 B` (zero double-counting across back-to-back `--poll` flushes); persisted `uid.*`, `uid_tag.*`, `xt.*` files created under `/data/misc/apexdata/com.android.tethering/netstats/`; `0` errors.
+  - *Note:* `qin_gestures` `v1.8` `DataQuotaManager` prefers `NetworkStatsManager` when non-zero, so it now reads native Android stats starting from the `v2.0` boot.
+
 ## 2026-12-30 — `qin_gestures` `v1.8` (Combined WE826 100 GB Data Quota Sync, Quick Settings Tile & Alerts)
 - **Companion router repo:** [`elonuziel/we826-t2-openwrt-4g-il`](https://github.com/elonuziel/we826-t2-openwrt-4g-il) (`scripts/luci/sim-quota.uc`, `scripts/luci/12_sim_quota.js`, `scripts/luci/luci-sim-quota.json`) hosts the LAN-only `ucode` CGI endpoint at `http://192.168.1.1/cgi-bin/sim-quota` (deployed live and verified on OpenWrt 25.12.7).
 - **Added two-way shared quota sync in `qin_gestures` `v1.8`** (`versionCode=9`, Magisk module `v1.8` / `versionCode=108`):

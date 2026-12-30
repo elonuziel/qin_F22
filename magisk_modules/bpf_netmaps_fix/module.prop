@@ -1,0 +1,6 @@
+id=bpf_netmaps_fix
+name=Qin F22 BpfNetMaps + NetworkStats Fix (Step A + B)
+version=v2.0
+versionCode=200
+author=local
+description=For Qin F22 Pro (DumberOS 21 / Android 14 arm64): patches service-connectivity.jar and libnetworkstats.so in-place (SHA-256 verified, paired all-or-nothing bind mount) to work around the Linux 4.19.191 BPF_MAP_TYPE_ARRAY EINVAL (22) bug. Step A initializes all 6 BPF maps natively and stops swapActiveStatsMap EINVAL spam; Step B reads map_netd_stats_map_A cumulatively without clearing it, fixing UID stats, UID tag stats, and Settings -> Mobile data usage.

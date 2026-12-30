@@ -19,6 +19,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 ├── apps/
 │   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
 ├── magisk_modules/
+│   ├── bpf_netmaps_fix/               # Magisk in-place APEX patcher for BpfNetMaps + NetworkStats (v2.0)
 │   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.8)
 │   ├── enable_doze/                   # Magisk whiteout + mobile_data_always_on=0 + BPF Doze/Data Saver allowlist (v1.3)
 │   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
@@ -26,7 +27,9 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
 ├── scripts/
 │   ├── patch_audiopolicy.py           # SHA-256-verified 3-byte patcher for libaudiopolicymanagerdefault.so
+│   ├── patch_libnetworkstats.py       # SHA-256-verified 2-insn patcher reading stats_map_A without clearing
 │   ├── patch_sensors.py               # SHA-256-verified 6-branch patcher for sensors.mt6768.so
+│   ├── patch_service_connectivity.py  # SHA-256-verified Step A + B patcher for service-connectivity.jar
 │   ├── patch_services_power.py        # SHA-256-verified patcher disabling Power-button endCall() in services.jar
 │   ├── patch_services_zoom.py         # SHA-256-verified TaskFragment.computeConfigResourceOverrides() zoom-out fix
 │   ├── check-gsi-compat.ps1           # Offline compatibility checker for newer DumberOS GSI images (.img/.img.gz)
@@ -43,6 +46,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   │   └── snapshots/
 │   ├── 04-flashing-and-backups.md
 │   ├── 05-hide-broken-sensors.md
+│   ├── 06-bpf-netmaps-stats-bug.md    # BpfNetMaps EINVAL (22) root cause + Step A/B resolution log
 │   └── backup-manifest.md             # Exact inventory & SHA-256 checksums for cloud backup
 └── _local_cloud_backup/               # (gitignored) Private/large backups ready for cloud storage
 ```
@@ -99,7 +103,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 - **Full write-up:** [docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md)
 - **Module:** `magisk_modules/enable_doze/` (`v1.3`, flashable zip built by GitHub Actions on `doze-v*` tags)
 - **Rollback script:** [docs/03-battery-drain/rollback.sh](docs/03-battery-drain/rollback.sh)
-- **Key fix:** `TrebleDisableAutoPowerModes.apk` completely disabled Doze and App Standby on DumberOS. Hiding it with a Magisk `c 0,0` whiteout node (`enable_doze`), compiling WhatsApp (`speed-profile`), trimming Doze whitelists, disabling always-on radio scans (and enforcing `mobile_data_always_on=0` on boot via `service.sh`), seeding `DOZABLE_MATCH` (`0x4`) + `HAPPY_BOX_MATCH` (`0x1`) in `map_netd_uid_owner_map` via `bpf_doze_allow` (working around PHH's half-initialized `BpfNetMaps` on `4.19.191`), and tuning OpenWrt DTIM/RA intervals cut overnight screen-off drain from `2.16%/hr` down to `~0.32–0.44%/hr` while keeping microG push working inside unplugged Battery Saver + Deep Doze.
+- **Key fix:** `TrebleDisableAutoPowerModes.apk` completely disabled Doze and App Standby on DumberOS. Hiding it with a Magisk `c 0,0` whiteout node (`enable_doze`), compiling WhatsApp (`speed-profile`), trimming Doze whitelists, disabling always-on radio scans (and enforcing `mobile_data_always_on=0` on boot via `service.sh`), seeding `DOZABLE_MATCH` (`0x4`) + `HAPPY_BOX_MATCH` (`0x1`) in `map_netd_uid_owner_map` via `bpf_doze_allow` (now kept strictly as an automatic fallback when `bpf_netmaps_fix` isn't active), and tuning OpenWrt DTIM/RA intervals cut overnight screen-off drain from `2.16%/hr` down to `~0.32–0.44%/hr` while keeping microG push working inside unplugged Battery Saver + Deep Doze.
 
 ### 4. Broken Virtual Fusion Sensors (`hide_broken_sensors` `v1.0`)
 - **Full write-up:** [docs/05-hide-broken-sensors.md](docs/05-hide-broken-sensors.md)
@@ -117,7 +121,17 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - Set `content insert --uri content://lineagesettings/system --bind name:s:key_power_button_action --bind value:i:0` (persisted in `lineagesettings.db`, immediate effect, no reboot/module needed).
   - Flash `power_lock_in_call` `v1.0` — SHA-256-verified in-place patch on the device's own `/system/framework/services.jar` (`classes2.dex+0x45f454`: `38001500` → `28150000`, `goto -> 0x002d; nop`), verified with ART `dex2oat64 --compiler-filter=verify`, with `c 0,0` whiteouts on stale `oat/arm64/services.*` files. Skips `endCall()` for both active and incoming ringing calls.
 
-### 6. Flashing & Local Backups
+### 6. `BpfNetMaps` & `NetworkStats` Fix (`bpf_netmaps_fix` `v2.0`)
+- **Full write-up:** [docs/06-bpf-netmaps-stats-bug.md](docs/06-bpf-netmaps-stats-bug.md)
+- **Module & patchers:** `magisk_modules/bpf_netmaps_fix/` + `scripts/patch_service_connectivity.py` + `scripts/patch_libnetworkstats.py`
+- **Root cause:** This `4.19.191` kernel rejects `BPF_MAP_UPDATE_ELEM` with `-EINVAL (-22)` for every `BPF_MAP_TYPE_ARRAY` index `>= 1`. `BpfNetMaps.initBpfMaps()` aborts at `key = 1` before opening the remaining 5 BPF maps, and `swapActiveStatsMap()` fails every poll, leaving `UID stats`, `UID tag stats`, and *Settings → Mobile data usage* at `0 MB`.
+- **Solution (18 bytes total, paired all-or-nothing bind mount over `/apex/com.android.tethering/`):**
+  - **Step A (`service-connectivity.jar`):** skip `updateEntry(1, 0)` in `initBpfMaps()` (`dex+0x6e924`) and return immediately from `swapActiveStatsMap()` (`dex+0x6f468`). All 6 BPF maps initialize natively (including work-profile `20xxx` UIDs and `sUidPermissionMap`), stopping `EINVAL (22)` logcat spam.
+  - **Step B (`libnetworkstats.so` + `service-connectivity.jar`):** `parseBpfNetworkStatsDetail()` always reads `sStatsMapA` (`0x02721c`) and skips `BpfMap::clear()` (`0x0272f8`), while `NetworkStatsFactory.readNetworkStatsDetail()` (`dex+0xc0532`) replaces `mPersistSnapshot` instead of `combineAllValues()`. `Xt stats`, `UID stats`, `UID tag stats`, and persisted `/data/misc/apexdata/com.android.tethering/netstats/` history files work natively with zero double-counting.
+  - `enable_doze/service.sh` automatically skips `bpf_doze_allow` when `bpf_netmaps_fix` `v1.0`/`v2.0` is active (kept only as fallback).
+- **Rollback:** `touch /data/adb/bpf_netmaps_fix.disable` + reboot.
+
+### 7. Flashing & Local Backups
 - **Guide:** [docs/04-flashing-and-backups.md](docs/04-flashing-and-backups.md)
 - Explains what belongs in `_local_cloud_backup/` (your full MTK stock dump, ROMs, personal app-data backups, signing key, old zips).
 
