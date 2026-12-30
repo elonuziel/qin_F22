@@ -12,9 +12,11 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 ├── README.md                          # This guide
 ├── CHANGELOG.md                       # Chronological log (including dead-ends & bug fixes)
 ├── .github/workflows/
+│   ├── build-bpf-netmaps-fix.yml      # Validates & packages bpf_netmaps_fix Magisk zip on GH Actions
 │   ├── build-qin-gestures.yml         # Builds QinGestures.apk + Magisk zip from source on GH Actions
 │   ├── build-enable-doze.yml          # Packages enable_doze Magisk zip on GH Actions
 │   ├── build-hide-broken-sensors.yml  # Validates & packages hide_broken_sensors Magisk zip on GH Actions
+│   ├── build-power-lock-in-call.yml   # Validates & packages power_lock_in_call Magisk zip on GH Actions
 │   └── build-dialer-module.yml        # Verifies, patches & zips los_dialer_messaging on GH Actions
 ├── apps/
 │   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
@@ -147,6 +149,12 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - `QIN_GESTURES_KEYSTORE_B64` (base64 of the keystore file)
   - `QIN_GESTURES_KEYSTORE_PASS`, `QIN_GESTURES_KEY_ALIAS`, `QIN_GESTURES_KEY_PASS`
   *(If unset on a fork, CI falls back to an ephemeral debug keystore per run.)*
+
+### `bpf_netmaps_fix` & `power_lock_in_call` & `hide_broken_sensors` (zero secrets needed)
+- Every push to `main` touching a module or its patcher script validates `sh -n` + `py_compile` and packages the flashable zip + `SHA256SUMS.txt`:
+  - [`build-bpf-netmaps-fix.yml`](.github/workflows/build-bpf-netmaps-fix.yml) (releases on `bpf-v*` tags)
+  - [`build-power-lock-in-call.yml`](.github/workflows/build-power-lock-in-call.yml) (releases on `power-v*` tags)
+  - [`build-hide-broken-sensors.yml`](.github/workflows/build-hide-broken-sensors.yml) (releases on `sensors-v*` tags)
 
 ### `enable_doze` (zero secrets needed)
 - Every push to `main` touching `magisk_modules/enable_doze/` validates scripts and packages `qin_f22_enable_doze_<ver>.zip` via [`.github/workflows/build-enable-doze.yml`](.github/workflows/build-enable-doze.yml).
