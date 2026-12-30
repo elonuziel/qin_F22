@@ -46,6 +46,12 @@ public final class MainActivity extends Activity {
     private Button mRelockPolicyBtn;
     private TextView mStatusAutoZoom;
     private Button mAutoZoomDpiBtn;
+    private TextView mQuotaSummary;
+    private TextView mQuotaDetail;
+    private TextView mQuotaMeta;
+    private android.view.View mQuotaBarFill;
+    private Button mQuotaSyncBtn;
+    private Button mQuotaUsagePermBtn;
     private TextView mTimeoutLabel;
     private TextView mEdgeWidthLabel;
     private TextView mCornerSizeLabel;
@@ -131,6 +137,82 @@ public final class MainActivity extends Activity {
         btnRow.addView(writeBtn, bLp2);
         statusCard.addView(btnRow);
         root.addView(statusCard);
+
+        // Shared 100 GB Data Quota card (WE826-T2 two-way sync)
+        LinearLayout quotaCard = makeCard();
+        quotaCard.addView(makeSectionTitle("Shared 100 GB Data Quota"));
+        quotaCard.addView(makeSwitch("Auto-sync with WE826 on Wi-Fi", Prefs.isQuotaEnabled(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_QUOTA_ENABLED, checked).apply();
+            if (checked) {
+                DataQuotaManager.syncNow(this, false, (ok, msg) -> refreshStatus());
+            }
+        }));
+        mQuotaSummary = makeText("", 13, true);
+        mQuotaSummary.setPadding(0, dp(4), 0, dp(4));
+        quotaCard.addView(mQuotaSummary);
+
+        android.widget.FrameLayout barTrack = new android.widget.FrameLayout(this);
+        GradientDrawable trackBg = new GradientDrawable();
+        trackBg.setCornerRadius(dp(4));
+        trackBg.setColor(0x33888888);
+        barTrack.setBackground(trackBg);
+        mQuotaBarFill = new android.view.View(this);
+        GradientDrawable fillBg = new GradientDrawable();
+        fillBg.setCornerRadius(dp(4));
+        fillBg.setColor(0xFF2E7D32);
+        mQuotaBarFill.setBackground(fillBg);
+        barTrack.addView(mQuotaBarFill, new android.widget.FrameLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
+        barLp.setMargins(0, 0, 0, dp(6));
+        quotaCard.addView(barTrack, barLp);
+
+        mQuotaDetail = makeText("", 11, false);
+        quotaCard.addView(mQuotaDetail);
+        mQuotaMeta = makeText("", 10, false);
+        mQuotaMeta.setAlpha(0.75f);
+        mQuotaMeta.setPadding(0, dp(2), 0, dp(6));
+        quotaCard.addView(mQuotaMeta);
+
+        LinearLayout qBtnRow = new LinearLayout(this);
+        qBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        mQuotaSyncBtn = makeButton("Sync now", v -> {
+            mQuotaSyncBtn.setEnabled(false);
+            mQuotaSyncBtn.setText("Syncing…");
+            DataQuotaManager.syncNow(this, true, (ok, msg) -> {
+                mQuotaSyncBtn.setEnabled(true);
+                mQuotaSyncBtn.setText("Sync now");
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                refreshStatus();
+            });
+        });
+        LinearLayout.LayoutParams qb1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        qb1.setMargins(0, 0, dp(4), 0);
+        qBtnRow.addView(mQuotaSyncBtn, qb1);
+
+        Button qCfgBtn = makeButton("Router…", v -> showQuotaSettingsDialog());
+        LinearLayout.LayoutParams qb2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        qb2.setMargins(dp(4), 0, 0, 0);
+        qBtnRow.addView(qCfgBtn, qb2);
+        quotaCard.addView(qBtnRow);
+
+        mQuotaUsagePermBtn = makeButton("Grant Usage Access", v ->
+                startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
+        quotaCard.addView(mQuotaUsagePermBtn);
+
+        quotaCard.addView(makeSwitch("Alerts at 75% / 90% / 95%", Prefs.isQuotaNotifEnabled(this), (b, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_QUOTA_NOTIF_ENABLED, checked).apply();
+            if (checked && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 202);
+            }
+        }));
+        TextView qTip = makeText("Counts only cellular data on this phone (never WE826 Wi-Fi). Add the \"100 GB Data\" Quick Settings tile for one-tap checks.", 10, false);
+        qTip.setAlpha(0.65f);
+        qTip.setPadding(0, dp(2), 0, 0);
+        quotaCard.addView(qTip);
+        root.addView(quotaCard);
 
         // Protected App Lock card
         LinearLayout lockCard = makeCard();
@@ -823,6 +905,100 @@ public final class MainActivity extends Activity {
                 mStatusAutoZoom.setText(sb.toString());
             }
         }
+        refreshQuotaCard();
+    }
+
+    private void refreshQuotaCard() {
+        if (mQuotaSummary == null) return;
+        DataQuotaManager.Snapshot s = DataQuotaManager.getSnapshot(this);
+        boolean usageOk = DataQuotaManager.hasUsageAccess(this);
+        if (mQuotaUsagePermBtn != null) {
+            mQuotaUsagePermBtn.setVisibility(usageOk ? android.view.View.GONE : android.view.View.VISIBLE);
+        }
+
+        if (s.hasRouterData) {
+            mQuotaSummary.setText(String.format(java.util.Locale.US, "%s / %s (%.1f%%)",
+                    DataQuotaManager.fmtBytes(s.combinedBytes),
+                    DataQuotaManager.fmtBytes(s.quotaBytes),
+                    s.pct));
+            StringBuilder detail = new StringBuilder();
+            detail.append("Router: ").append(DataQuotaManager.fmtBytes(s.routerBytes))
+                    .append(" · Phone (cell): ").append(DataQuotaManager.fmtBytes(s.phoneBytes));
+            if (s.offsetBytes != 0L) {
+                detail.append(" · Offset: ").append(DataQuotaManager.fmtSignedBytes(s.offsetBytes));
+            }
+            mQuotaDetail.setText(detail.toString());
+
+            String meta = DataQuotaManager.fmtBytes(s.remainingBytes) + " left · "
+                    + DataQuotaManager.fmtBytes(s.safePaceBytes) + "/day · "
+                    + s.daysLeft + (s.daysLeft == 1 ? " day" : " days")
+                    + (s.nextReset.isEmpty() ? "" : " (" + s.nextReset + ")")
+                    + " · synced " + DataQuotaManager.fmtAgo(s.lastSyncMs);
+            if (!s.lastError.isEmpty()) {
+                meta += " · " + s.lastError;
+            }
+            mQuotaMeta.setText(meta);
+
+            final double clamped = Math.max(0.0, Math.min(100.0, s.pct));
+            final int color = s.pct >= 90.0 ? 0xFFC62828 : (s.pct >= 70.0 ? 0xFFEF6C00 : 0xFF2E7D32);
+            if (mQuotaBarFill.getBackground() instanceof GradientDrawable) {
+                ((GradientDrawable) mQuotaBarFill.getBackground()).setColor(color);
+            }
+            final android.view.View parent = (android.view.View) mQuotaBarFill.getParent();
+            parent.post(() -> {
+                int w = parent.getWidth();
+                if (w > 0) {
+                    ViewGroup.LayoutParams lp = mQuotaBarFill.getLayoutParams();
+                    lp.width = Math.max(clamped > 0.0 ? dp(4) : 0, (int) Math.round(w * (clamped / 100.0)));
+                    mQuotaBarFill.setLayoutParams(lp);
+                }
+            });
+        } else {
+            mQuotaSummary.setText("Not synced yet");
+            mQuotaDetail.setText("Phone (cell): " + DataQuotaManager.fmtBytes(s.phoneBytes)
+                    + (usageOk ? "" : " (grant Usage Access)"));
+            mQuotaMeta.setText(s.lastError.isEmpty()
+                    ? "Connect to WE826 Wi-Fi and tap Sync now."
+                    : ("Last status: " + s.lastError));
+        }
+    }
+
+    private void showQuotaSettingsDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(10), dp(16), 0);
+
+        box.addView(makeText("Router endpoint URL", 11, true));
+        EditText urlEt = new EditText(this);
+        urlEt.setText(Prefs.getQuotaRouterUrl(this));
+        urlEt.setSingleLine(true);
+        urlEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(urlEt);
+
+        TextView tokLbl = makeText("Optional token (/etc/sim_quota.token)", 11, true);
+        tokLbl.setPadding(0, dp(8), 0, 0);
+        box.addView(tokLbl);
+        EditText tokEt = new EditText(this);
+        tokEt.setHint("Leave blank if token file not set");
+        tokEt.setText(Prefs.getQuotaToken(this));
+        tokEt.setSingleLine(true);
+        tokEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(tokEt);
+
+        new AlertDialog.Builder(this)
+                .setTitle("WE826 Quota Sync Settings")
+                .setView(box)
+                .setPositiveButton("Save", (d, w) -> {
+                    String u = urlEt.getText().toString().trim();
+                    if (u.isEmpty()) u = Prefs.DEFAULT_QUOTA_ROUTER_URL;
+                    Prefs.get(this).edit()
+                            .putString(Prefs.KEY_QUOTA_ROUTER_URL, u)
+                            .putString(Prefs.KEY_QUOTA_TOKEN, tokEt.getText().toString().trim())
+                            .apply();
+                    Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void notifyConfigChanged() {

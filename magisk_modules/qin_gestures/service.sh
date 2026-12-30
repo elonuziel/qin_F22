@@ -17,9 +17,11 @@ if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
     exit 0
 fi
 
-# Ensure WRITE_SETTINGS and CALL_PHONE are granted
+# Ensure WRITE_SETTINGS, CALL_PHONE, GET_USAGE_STATS, and POST_NOTIFICATIONS are granted
 appops set com.qin.gestures WRITE_SETTINGS allow 2>/dev/null || true
+appops set com.qin.gestures GET_USAGE_STATS allow 2>/dev/null || true
 pm grant com.qin.gestures android.permission.CALL_PHONE 2>/dev/null || true
+pm grant com.qin.gestures android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 
 # Ensure our AccessibilityService is enabled (preserving all other services)
 if [ ! -f "$MODDIR/.a11y_init_done" ]; then

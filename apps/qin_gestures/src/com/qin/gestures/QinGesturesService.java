@@ -12,6 +12,10 @@ import android.content.res.Configuration;
 import android.database.ContentObserver;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -46,7 +50,16 @@ public final class QinGesturesService extends AccessibilityService {
     private KeyguardManager mKm;
     private WindowManager mWm;
     private DisplayManager mDm;
+    private ConnectivityManager mCm;
     private ContentResolver mCr;
+    private final Runnable mWifiQuotaSyncRunnable = () -> DataQuotaManager.syncNow(this, false, null);
+    private final ConnectivityManager.NetworkCallback mWifiCallback = new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onAvailable(Network network) {
+            mHandler.removeCallbacks(mWifiQuotaSyncRunnable);
+            mHandler.postDelayed(mWifiQuotaSyncRunnable, 3000L);
+        }
+    };
 
     private volatile boolean mServerRunning = false;
     private ServerSocket mServerSocket;
@@ -128,6 +141,9 @@ public final class QinGesturesService extends AccessibilityService {
                     sendDaemonLine("TRUST_SYNC");
                 }
                 sendDaemonLine("GET_TOP");
+                if (DataQuotaManager.isOnWifi(QinGesturesService.this)) {
+                    DataQuotaManager.syncNow(QinGesturesService.this, false, null);
+                }
             }
         }
     };
@@ -209,8 +225,21 @@ public final class QinGesturesService extends AccessibilityService {
         mCr.registerContentObserver(Settings.Secure.getUriFor("back_gesture_inset_scale_right"), false, mSecureObserver);
         mDm.registerDisplayListener(mDisplayListener, mHandler);
 
+        mCm = getSystemService(ConnectivityManager.class);
+        if (mCm != null) {
+            try {
+                NetworkRequest req = new NetworkRequest.Builder()
+                        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                        .build();
+                mCm.registerNetworkCallback(req, mWifiCallback);
+            } catch (Throwable ignored) {}
+        }
+
         startLoopbackServer();
         updateEnvironment();
+        if (DataQuotaManager.isOnWifi(this)) {
+            mHandler.postDelayed(mWifiQuotaSyncRunnable, 3000L);
+        }
     }
 
     private void resolveHomePackage() {
@@ -416,6 +445,10 @@ public final class QinGesturesService extends AccessibilityService {
         try { unregisterReceiver(mInternalReceiver); } catch (Throwable ignored) {}
         try { mCr.unregisterContentObserver(mSecureObserver); } catch (Throwable ignored) {}
         try { mDm.unregisterDisplayListener(mDisplayListener); } catch (Throwable ignored) {}
+        mHandler.removeCallbacks(mWifiQuotaSyncRunnable);
+        if (mCm != null) {
+            try { mCm.unregisterNetworkCallback(mWifiCallback); } catch (Throwable ignored) {}
+        }
         if (mRotationController != null) mRotationController.stop();
         if (mAppLockController != null) mAppLockController.destroy();
         if (mFallbackStrips != null) mFallbackStrips.detach();

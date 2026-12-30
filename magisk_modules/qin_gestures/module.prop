@@ -1,6 +1,6 @@
 id=qin_gestures
-name=Qin F22 Rotate, Edge-Back, Key Bindings, Speed Dial, App Lock & Auto Zoom-Out
-version=v1.7
-versionCode=107
+name=Qin F22 Rotate, Edge-Back, Key Bindings, Speed Dial, App Lock, Auto Zoom-Out & Data Quota
+version=v1.8
+versionCode=108
 author=local
-description=For Qin F22 Pro (DumberOS 21): bottom-left tilt-to-rotate button, zero-interference edge-back gestures, bottom-corner swipe to Assistant, multi-button long-press bindings (apps/assistants/contacts), number-key speed dial, OS-wide Protected App Lock with built-in app picker, and per-app auto zoom-out (consistent wm density override keeping font scale intact).
+description=For Qin F22 Pro (DumberOS 21): bottom-left tilt-to-rotate button, zero-interference edge-back gestures, bottom-corner swipe to Assistant, multi-button long-press bindings (apps/assistants/contacts), number-key speed dial, OS-wide Protected App Lock with built-in app picker, per-app auto zoom-out, and two-way WE826 shared 100 GB cellular quota sync with Quick Settings tile and threshold alerts.

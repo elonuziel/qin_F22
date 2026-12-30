@@ -4,6 +4,16 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-30 — `qin_gestures` `v1.8` (Combined WE826 100 GB Data Quota Sync, Quick Settings Tile & Alerts)
+- **Companion router repo:** [`elonuziel/we826-t2-openwrt-4g-il`](https://github.com/elonuziel/we826-t2-openwrt-4g-il) (`scripts/luci/sim-quota.uc`, `scripts/luci/12_sim_quota.js`, `scripts/luci/luci-sim-quota.json`) hosts the LAN-only `ucode` CGI endpoint at `http://192.168.1.1/cgi-bin/sim-quota` (deployed live and verified on OpenWrt 25.12.7).
+- **Added two-way shared quota sync in `qin_gestures` `v1.8`** (`versionCode=9`, Magisk module `v1.8` / `versionCode=108`):
+  - **`DataQuotaManager.java`:** Queries **cellular-only** usage via `NetworkStatsManager.querySummaryForDevice(ConnectivityManager.TYPE_MOBILE, null, cycleStartMs, nowMs)` — explicitly excluding `wlan0` so metered WE826 Wi-Fi traffic is never double-counted — posts `{ rx, tx, ts, cycle, device }` to the WE826 router, caches the returned combined summary, and fires a single threshold notification per cycle tier at **75% / 90% / 95%**.
+  - **Event-driven Wi-Fi sync (`QinGesturesService.java`):** Registers a `ConnectivityManager.NetworkCallback` for `TRANSPORT_WIFI` (3 s settle delay) plus a throttled check on `ACTION_USER_PRESENT` (30 min auto-sync interval, zero polling loop — fits cleanly with `enable_doze`).
+  - **Quick Settings tile (`QuotaTileService.java` + `ic_quota_tile.xml`):** Displays `<X>G left` and `<used>/<cap> (<pct>%)`; tapping triggers an immediate two-way sync.
+  - **In-app readout (`MainActivity.java`):** Added **Shared 100 GB Data Quota** card with colored usage bar, `Router / Phone (cell) / Offset` split, daily pace & reset countdown, **Sync now**, **Router…** URL/optional-token dialog, Usage Access shortcut when missing, and **Alerts at 75% / 90% / 95%** toggle.
+  - **Tight network security & permissions:** Added `res/xml/network_security_config.xml` allowing cleartext HTTP **only** to `192.168.1.1` (keeping `usesCleartextTraffic="false"` everywhere else); supports optional `X-Quota-Token` matching `/etc/sim_quota.token` on the router. Updated `AndroidManifest.xml` (`ACCESS_NETWORK_STATE`, `PACKAGE_USAGE_STATS`, `POST_NOTIFICATIONS`) and `magisk_modules/qin_gestures/service.sh` (auto-grants `GET_USAGE_STATS` and `POST_NOTIFICATIONS` on boot).
+  - *Note:* Android's built-in *Settings → Mobile data usage* remains read-only and tracks only phone interfaces; the combined total lives on the WE826 LuCI card, inside `Qin Gestures`, in the Quick Settings tile, and in threshold notifications.
+
 ## 2026-12-29 — `qin_gestures` `v1.7` (Per-App Auto Zoom-Out) & `services.jar` `sw481dp` Zoom-Out Fix
 - **Root-caused why some buttons are unreachable / clipped (e.g., Better Rail `com.betterrail`) even after tapping Recents → "Zoom out screen":**
   - DumberOS's stock display (`640×960` @ `320 dpi` = `sw320dp w320dp h452dp`, `smll`, `font_scale=1.28`) overflows non-scrollable modals (e.g., Better Rail's `מידע על הנסיעה` dialog).

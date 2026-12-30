@@ -73,6 +73,35 @@ public final class Prefs {
     public static final String KEY_AUTO_ZOOM_PACKAGES_JSON = "auto_zoom_packages_json";
     public static final int DEFAULT_AUTO_ZOOM_DPI = 213;
 
+    public static final String KEY_QUOTA_ENABLED = "quota_enabled";
+    public static final String KEY_QUOTA_ROUTER_URL = "quota_router_url";
+    public static final String KEY_QUOTA_TOKEN = "quota_token";
+    public static final String KEY_QUOTA_NOTIF_ENABLED = "quota_notif_enabled";
+    public static final String KEY_QUOTA_HAS_DATA = "quota_has_data";
+    public static final String KEY_QUOTA_ROUTER_BYTES = "quota_router_bytes";
+    public static final String KEY_QUOTA_PHONE_BYTES = "quota_phone_bytes";
+    public static final String KEY_QUOTA_PHONE_RX = "quota_phone_rx";
+    public static final String KEY_QUOTA_PHONE_TX = "quota_phone_tx";
+    public static final String KEY_QUOTA_OFFSET_BYTES = "quota_offset_bytes";
+    public static final String KEY_QUOTA_BYTES = "quota_bytes";
+    public static final String KEY_QUOTA_COMBINED_BYTES = "quota_combined_bytes";
+    public static final String KEY_QUOTA_REMAINING_BYTES = "quota_remaining_bytes";
+    public static final String KEY_QUOTA_SAFE_PACE_BYTES = "quota_safe_pace_bytes";
+    public static final String KEY_QUOTA_AVG_PACE_BYTES = "quota_avg_pace_bytes";
+    public static final String KEY_QUOTA_PCT_BITS = "quota_pct_bits";
+    public static final String KEY_QUOTA_DAYS_LEFT = "quota_days_left";
+    public static final String KEY_QUOTA_DAYS_ELAPSED = "quota_days_elapsed";
+    public static final String KEY_QUOTA_RESET_DAY = "quota_reset_day";
+    public static final String KEY_QUOTA_CYCLE_START = "quota_cycle_start";
+    public static final String KEY_QUOTA_NEXT_RESET = "quota_next_reset";
+    public static final String KEY_QUOTA_LAST_SYNC_MS = "quota_last_sync_ms";
+    public static final String KEY_QUOTA_LAST_ERROR = "quota_last_error";
+    public static final String KEY_QUOTA_LAST_NOTIF_CYCLE = "quota_last_notif_cycle";
+    public static final String KEY_QUOTA_LAST_NOTIF_TIER = "quota_last_notif_tier";
+    public static final String DEFAULT_QUOTA_ROUTER_URL = "http://192.168.1.1/cgi-bin/sim-quota";
+    public static final long DEFAULT_QUOTA_BYTES = 100_000_000_000L;
+    public static final int DEFAULT_QUOTA_RESET_DAY = 2;
+
     public static volatile boolean serviceRunning = false;
     public static volatile boolean daemonConnected = false;
     public static volatile String daemonMode = "disconnected";
@@ -289,6 +318,22 @@ public final class Prefs {
 
     public static void saveAutoZoomPackages(Context ctx, Set<String> pkgs) {
         writePkgSet(get(ctx), KEY_AUTO_ZOOM_PACKAGES_JSON, pkgs);
+    }
+
+    public static boolean isQuotaEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_QUOTA_ENABLED, true);
+    }
+
+    public static boolean isQuotaNotifEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_QUOTA_NOTIF_ENABLED, true);
+    }
+
+    public static String getQuotaRouterUrl(Context ctx) {
+        return get(ctx).getString(KEY_QUOTA_ROUTER_URL, DEFAULT_QUOTA_ROUTER_URL);
+    }
+
+    public static String getQuotaToken(Context ctx) {
+        return get(ctx).getString(KEY_QUOTA_TOKEN, "");
     }
 
     public static Set<String> getManualProtectedPackages(Context ctx) {
