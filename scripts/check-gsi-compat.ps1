@@ -9,7 +9,8 @@
   prints a simple per-module verdict:
     - los_dialer_messaging (HIGH risk if libaudiopolicymanagerdefault.so changed)
     - power_lock_in_call   (HIGH risk if services.jar changed)
-    - enable_doze          (overlay & com.android.tethering apex checks)
+    - bpf_netmaps_fix      (com.android.tethering.capex; auto-skips on SHA mismatch, re-verify after update)
+    - enable_doze          (overlay & fallback bpf_doze_allow checks)
     - qin_gestures         (SystemUI.apk check)
     - hide_broken_sensors  (/vendor only; unaffected by GSI updates)
 
@@ -65,9 +66,9 @@ $Baseline = [ordered]@{
     }
     "system/apex/com.android.tethering.capex" = @{
         Sha256   = "48c425b39a15c70c528f7bb8ea0df38cc69e7de78cac3b07be3265a7949846f6"
-        Module   = "enable_doze"
+        Module   = "bpf_netmaps_fix"
         Critical = $false
-        Note     = "Tethering/BPF apex changed; re-check BpfNetMaps after update (bpf_doze_allow may no longer be needed)."
+        Note     = "Tethering/BPF apex changed. bpf_netmaps_fix v2.0 auto-skips on SHA mismatch and enable_doze falls back to bpf_doze_allow. Re-verify service-connectivity.jar (adb3e23e...) and libnetworkstats.so (a978bddc...) and check if the 4.19.191 ARRAY index>=1 EINVAL bug still exists."
     }
     "system/system_ext/priv-app/SystemUI/SystemUI.apk" = @{
         Sha256   = "c01848b5af603a7ff5f54c31266386ed2fba480373aa2001bd686befda911e0c"
@@ -150,6 +151,7 @@ try {
     $modStatus = [ordered]@{
         "los_dialer_messaging" = "OK"
         "power_lock_in_call"   = "OK"
+        "bpf_netmaps_fix"      = "OK"
         "enable_doze"          = "OK"
         "qin_gestures"         = "OK"
         "hide_broken_sensors"  = "OK (vendor-only; GSI update does not touch /vendor)"
@@ -171,6 +173,7 @@ try {
             $hasCritical = $true
             $modStatus["los_dialer_messaging"] = "DISABLE BEFORE UPDATE (API mismatch)"
             $modStatus["power_lock_in_call"]   = "DISABLE BEFORE UPDATE (API mismatch)"
+            $modStatus["bpf_netmaps_fix"]      = "DISABLE BEFORE UPDATE (API mismatch)"
             $modStatus["enable_doze"]          = "CHECK AFTER UPDATE (API mismatch)"
             $modStatus["qin_gestures"]         = "CHECK AFTER UPDATE (API mismatch)"
         }

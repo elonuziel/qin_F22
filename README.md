@@ -47,6 +47,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   ├── 04-flashing-and-backups.md
 │   ├── 05-hide-broken-sensors.md
 │   ├── 06-bpf-netmaps-stats-bug.md    # BpfNetMaps EINVAL (22) root cause + Step A/B resolution log
+│   ├── 07-rom-update-checklist.md     # Checklist for verifying modules after a new ROM/GSI update
 │   └── backup-manifest.md             # Exact inventory & SHA-256 checksums for cloud backup
 └── _local_cloud_backup/               # (gitignored) Private/large backups ready for cloud storage
 ```
