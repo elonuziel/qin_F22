@@ -4,6 +4,12 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — F22 Toolkit `v2.2` (In-App Magisk Requirement Badges & Hints)
+- Added `needsMagisk` + `magiskNote` metadata to every module in `ToolkitModules.java`.
+- Tagged `[Needs Magisk]` modules (`Corner Swipe → Assistant`, `Per-App Auto Zoom-Out`, `System Health & Toggles`) and added per-module root/optional/no-root notes directly inside the **Manage modules** picker.
+- Added a root/no-root note to the fresh-install empty-state welcome card, plus inline amber notices (shown **only** when the Magisk daemon isn't connected) inside the **Status**, **Corner Swipe**, **Per-App Auto Zoom-Out**, and **Device Toggles** cards.
+- Bumped `AndroidManifest.xml` (`versionCode=12`, `versionName=2.2`) and `magisk_modules/qin_gestures/module.prop` (`v2.2`, `versionCode=220`).
+
 ## 2026-12-31 — F22 Toolkit `v2.1` (Plug-and-Play Modules, All OFF on Fresh Install)
 - **Added `ToolkitModules.java` registry** turning all **9** features into independent plug-and-play modules (`rotate`, `edge_back`, `corner_assist`, `key_bindings`, `speed_dial`, `app_lock`, `auto_zoom`, `data_quota`, `system_health`) with `clearData()` support and clean file isolation for permanent removal later.
 - **Defaults:**

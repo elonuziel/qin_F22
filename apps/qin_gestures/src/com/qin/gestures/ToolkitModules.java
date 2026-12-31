@@ -40,25 +40,39 @@ public final class ToolkitModules {
         public final String label;
         public final String summary;
         public final String tab; // "controls", "apps", "data", "system"
+        public final boolean needsMagisk;
+        public final String magiskNote;
 
-        public ModuleDef(String id, String label, String summary, String tab) {
+        public ModuleDef(String id, String label, String summary, String tab,
+                         boolean needsMagisk, String magiskNote) {
             this.id = id;
             this.label = label;
             this.summary = summary;
             this.tab = tab;
+            this.needsMagisk = needsMagisk;
+            this.magiskNote = magiskNote;
         }
     }
 
     public static final ModuleDef[] ALL = new ModuleDef[]{
-            new ModuleDef(ROTATE, "Tilt-to-Rotate Button", "Bottom-left floating rotate suggestion", "controls"),
-            new ModuleDef(EDGE_BACK, "Edge-Back Gestures", "Left/right swipe back (zero interference)", "controls"),
-            new ModuleDef(CORNER_ASSIST, "Corner Swipe → Assistant", "Bottom-corner diagonal swipe trigger", "controls"),
-            new ModuleDef(KEY_BINDINGS, "Keypad Long-Press Bindings", "Apps, assistants, or calls on hold", "controls"),
-            new ModuleDef(SPEED_DIAL, "Speed Dial (0–9)", "Long-press digits to call contacts", "controls"),
-            new ModuleDef(APP_LOCK, "Protected App Lock", "OS-wide BiometricPrompt / PIN shield", "apps"),
-            new ModuleDef(AUTO_ZOOM, "Per-App Auto Zoom-Out", "Switches density only in selected apps", "apps"),
-            new ModuleDef(DATA_QUOTA, "WE826 Data Quota Sync", "Optional 100 GB router sync & QS tile", "data"),
-            new ModuleDef(SYSTEM_HEALTH, "System Health & Toggles", "Live patch status, Power key & radio toggles", "system"),
+            new ModuleDef(ROTATE, "Tilt-to-Rotate Button", "Bottom-left floating rotate suggestion", "controls",
+                    false, "No root needed"),
+            new ModuleDef(EDGE_BACK, "Edge-Back Gestures", "Left/right swipe back (zero interference)", "controls",
+                    false, "Magisk optional (fallback strips without root)"),
+            new ModuleDef(CORNER_ASSIST, "Corner Swipe → Assistant", "Bottom-corner diagonal swipe trigger", "controls",
+                    true, "Needs Magisk"),
+            new ModuleDef(KEY_BINDINGS, "Keypad Long-Press Bindings", "Apps, assistants, or calls on hold", "controls",
+                    false, "Magisk optional (for short-press replay)"),
+            new ModuleDef(SPEED_DIAL, "Speed Dial (0–9)", "Long-press digits to call contacts", "controls",
+                    false, "Magisk optional (for short-press replay)"),
+            new ModuleDef(APP_LOCK, "Protected App Lock", "OS-wide BiometricPrompt / PIN shield", "apps",
+                    false, "Magisk optional (for Launcher3 sync)"),
+            new ModuleDef(AUTO_ZOOM, "Per-App Auto Zoom-Out", "Switches density only in selected apps", "apps",
+                    true, "Needs Magisk"),
+            new ModuleDef(DATA_QUOTA, "WE826 Data Quota Sync", "Optional 100 GB router sync & QS tile", "data",
+                    false, "Magisk optional (for [kernel] fallback)"),
+            new ModuleDef(SYSTEM_HEALTH, "System Health & Toggles", "Live patch status, Power key & radio toggles", "system",
+                    true, "Needs Magisk"),
     };
 
     private static volatile Set<String> sCached;

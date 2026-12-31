@@ -42,6 +42,10 @@ public final class MainActivity extends Activity {
     private TextView mStatusService;
     private TextView mStatusWrite;
     private TextView mStatusDaemon;
+    private TextView mStatusMagiskNote;
+    private TextView mCornerMagiskNote;
+    private TextView mZoomMagiskNote;
+    private TextView mSysMagiskNote;
     private TextView mStatusProtected;
     private Button mRelockPolicyBtn;
     private TextView mStatusAutoZoom;
@@ -136,7 +140,7 @@ public final class MainActivity extends Activity {
         TextView title = makeText("F22 Toolkit", 19, true);
         title.setPadding(0, 0, 0, dp(2));
         titleCol.addView(title);
-        TextView sub = makeText("v2.1 · Plug-and-play modules", 11, false);
+        TextView sub = makeText("v2.2 · Plug-and-play modules", 11, false);
         sub.setAlpha(0.75f);
         titleCol.addView(sub);
         headerRow.addView(titleCol, new LinearLayout.LayoutParams(
@@ -169,7 +173,7 @@ public final class MainActivity extends Activity {
         mEmptyStateCard = makeCard();
         mEmptyStateCard.addView(makeSectionTitle("No modules enabled yet"));
         TextView emptyTip = makeText(
-                "Everything starts OFF on a fresh install — zero sensors, overlays, or router sync running. Pick only the modules you want.",
+                "Everything starts OFF on a fresh install — zero sensors, overlays, or router sync running. Pick only the modules you want.\n\nBasic features work without root. Flash the F22 Toolkit Magisk zip for full root features (marked [Needs Magisk]).",
                 11, false);
         emptyTip.setAlpha(0.85f);
         emptyTip.setPadding(0, 0, 0, dp(8));
@@ -200,6 +204,8 @@ public final class MainActivity extends Activity {
         statusCard.addView(mStatusService);
         statusCard.addView(mStatusWrite);
         statusCard.addView(mStatusDaemon);
+        mStatusMagiskNote = makeMagiskNote("Edge monitor not connected. Basic features still work; flash the F22 Toolkit Magisk zip for zero-interference edge-back, corner swipe, auto zoom-out, and System Health.");
+        statusCard.addView(mStatusMagiskNote);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -324,6 +330,8 @@ public final class MainActivity extends Activity {
         LinearLayout zoomCard = makeCard();
         mCardAutoZoom = zoomCard;
         zoomCard.addView(makeSectionTitle("Per-App Auto Zoom-Out"));
+        mZoomMagiskNote = makeMagiskNote("Needs Magisk daemon to switch display density cleanly.");
+        zoomCard.addView(mZoomMagiskNote);
         zoomCard.addView(makeSwitch("Enable auto zoom-out", Prefs.isAutoZoomEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_AUTO_ZOOM_ENABLED, checked).apply();
             notifyConfigChanged();
@@ -411,6 +419,8 @@ public final class MainActivity extends Activity {
         LinearLayout cornerCard = makeCard();
         mCardCorner = cornerCard;
         cornerCard.addView(makeSectionTitle("Corner Swipe → Assistant"));
+        mCornerMagiskNote = makeMagiskNote("Needs Magisk daemon for bottom-corner swipe interception.");
+        cornerCard.addView(mCornerMagiskNote);
         cornerCard.addView(makeSwitch("Enable bottom-corner swipe", Prefs.isCornerAssistEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_CORNER_ASSIST_ENABLED, checked).apply();
             notifyConfigChanged();
@@ -518,6 +528,8 @@ public final class MainActivity extends Activity {
         LinearLayout sysToggleCard = makeCard();
         mCardSysToggle = sysToggleCard;
         sysToggleCard.addView(makeSectionTitle("Device Toggles"));
+        mSysMagiskNote = makeMagiskNote("Needs Magisk daemon to read/change system fixes and toggles.");
+        sysToggleCard.addView(mSysMagiskNote);
         mHealthPowerBtn = makeButton("Red Power key: Checking…", v -> {
             SystemHealthHelper.Snapshot s = SystemHealthHelper.getSnapshot();
             int next = (s.powerButtonAction == 0) ? 1 : 0;
@@ -627,7 +639,8 @@ public final class MainActivity extends Activity {
         final java.util.Set<String> selected = new java.util.LinkedHashSet<>(ToolkitModules.getEnabled(this));
         for (int i = 0; i < ToolkitModules.ALL.length; i++) {
             ToolkitModules.ModuleDef m = ToolkitModules.ALL[i];
-            labels[i] = m.label + "\n" + m.summary;
+            String badge = m.needsMagisk ? " [Needs Magisk]" : "";
+            labels[i] = m.label + badge + "\n" + m.summary + " · " + m.magiskNote;
             checked[i] = selected.contains(m.id);
         }
         new AlertDialog.Builder(this)
@@ -1110,6 +1123,11 @@ public final class MainActivity extends Activity {
         mStatusService.setText("Service: " + (svc ? "Active" : "Disabled"));
         mStatusWrite.setText("Modify settings: " + (canWrite ? "Granted" : "Missing"));
         mStatusDaemon.setText("Edge monitor: " + (daemon ? ("Active (" + Prefs.daemonMode + ")") : "Not connected"));
+        int magiskVis = daemon ? android.view.View.GONE : android.view.View.VISIBLE;
+        if (mStatusMagiskNote != null) mStatusMagiskNote.setVisibility(magiskVis);
+        if (mCornerMagiskNote != null) mCornerMagiskNote.setVisibility(magiskVis);
+        if (mZoomMagiskNote != null) mZoomMagiskNote.setVisibility(magiskVis);
+        if (mSysMagiskNote != null) mSysMagiskNote.setVisibility(magiskVis);
         if (mStatusProtected != null) {
             KeyguardManager km = getSystemService(KeyguardManager.class);
             if (km != null && !km.isDeviceSecure()) {
@@ -1327,6 +1345,14 @@ public final class MainActivity extends Activity {
         lp.setMargins(0, 0, 0, dp(10));
         card.setLayoutParams(lp);
         return card;
+    }
+
+    private TextView makeMagiskNote(String text) {
+        TextView tv = makeText(text, 10, true);
+        tv.setTextColor(0xFFEF6C00);
+        tv.setPadding(0, dp(2), 0, dp(4));
+        tv.setVisibility(android.view.View.GONE);
+        return tv;
     }
 
     private TextView makeSectionTitle(String text) {
