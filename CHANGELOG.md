@@ -4,6 +4,25 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — Replaced `more_apps` (`com.dumbermini.apps` `0.7.1`) with Official Droid-ify (`v0.7.9`)
+- **Identified `more_apps.apk`:** `/system/product/priv-app/more_apps/more_apps.apk` (`com.dumbermini.apps`, `0.7.1` / `versionCode=710`, `9,932,699` B) is a rebranded Droid-ify fork (databases still named `droidify` `52.9 MB` + `droidify_room` `14.4 MB`, `ic_donate_litecoin.xml`, Shizuku API permission) with DumberOS priv-app silent updates, `dpad_focus_foreground.xml`, and `local_app_countries.xml`.
+- **Full local backup saved to gitignored `_local_cloud_backup/backups/more_apps_2026-12-31/`:**
+  - `more_apps.apk` (`9,932,699` B, SHA-256 `3aa549424be78c842ab12f6e4411a7d5b58138a987401ddbee53d70d39a0b378`)
+  - `more_apps_data.tar.gz` (`15,282,681` B, SHA-256 `98d8cbc56e372ce2bc8e31eb945d45559e368ed555dfd7b84eccace299fdfcd6`, excludes `cache`/`code_cache`)
+  - `enabled_repos.txt` (`4,651` B) — exact JSON export of the 5 enabled repos
+  - `installed_by_more_apps.txt` (`1,118` B) — 18 packages previously tracked by `com.dumbermini.apps`
+  - `droidify-v0.7.9.apk` (`6,034,443` B, SHA-256 `74e90a96db2100658f629fb3ac9101de83b69701d6d94edcd3c5b9e53f0ad260`, official `Droid-ify/client` `v0.7.9` release, `digest` verified)
+- **Switched cleanly (reversible):**
+  - Ran `pm uninstall --user 0 com.dumbermini.apps` (`Success`). Rollback: `cmd package install-existing com.dumbermini.apps`.
+  - Installed `com.looker.droidify` `v0.7.9` (`versionCode=790`, UID `10212`), granted `POST_NOTIFICATIONS` and `REQUEST_INSTALL_PACKAGES` (`allow`).
+  - Enabled all 5 repositories in `/data/data/com.looker.droidify/databases/droidify` (`_id` `1, 13, 21, 44, 45`, exact owner `10212:10212`, `0660`, SELinux context preserved):
+    1. **Bitwarden** — `https://mobileapp.bitwarden.com/fdroid/repo` (`BC54EA6FD1CD5175BCCCC47C561C5726E1C3ED7E686B6DB4B18BAC843A3EFE6C`)
+    2. **F-Droid** — `https://f-droid.org/repo` (`43238D512C1E5EB2D6569F4A3AFBF5523418B82E0A3ED1552770ABB9A9C9CCAB`)
+    3. **IzzyOnDroid F-Droid repository** — `https://apt.izzysoft.de/fdroid/repo` (`3BF0D6ABFEAE2F401707B6D966BE743BF0EEE49C2561B9BA39073711F628937A`)
+    4. **microG Project** — `https://microg.org/fdroid/repo` (`9BD06727E62796C0130EB6DAB39B73157451582CBD138E86C468ACC395D14165`)
+    5. **More apps for DumberOS** — `https://apps.dumbermini.com/v2/repo/` (mirror `https://apps.dumbermini.com/repo`, `E2A026CAB6833ABBF8329DFCFC9EA00ECFED0115161A2877F5D9A75012FF93D4`)
+  - *Note on Aurora Store:* keep `com.google.android.gms` (microG) and `com.android.vending` (FakeStore) **blacklisted** in Aurora (update via the microG F-Droid repo only). Play-signed apps (WhatsApp, Waze, Maps, Translate, Google App) can update via Aurora.
+
 ## 2026-12-31 — Read-Only System Bug Hunt, BPF Blast-Radius Audit, Etar Fix & Orphaned Job Cleanup
 - **Full `/sys/fs/bpf/` audit (48 pinned maps, read-only, documented in [docs/06-bpf-netmaps-stats-bug.md](docs/06-bpf-netmaps-stats-bug.md)):**
   - Found **11** array-family maps with `max_entries > 1`. Beyond `map_netd_configuration_map` (fixed by `bpf_netmaps_fix` `v2.0`), `timeInState` (`cpu_policy_map`, `policy_freq_idx_map`, `policy_nr_active_map`, `total_time_in_state_map`) is all zeros at boot (`pid_tracked_map` only has index `0` = `system_server`), and `logcat` logs `KernelCpuUid{Freq,Active,Cluster}TimeBpfMapReader: Failed to start tracking`. No patch needed because `/proc/uid_time_in_state` and `/proc/uid_concurrent_{active,policy}_time` work natively on `4.19.191`.
