@@ -8,6 +8,11 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 - Fixed mixed Hebrew/phone-number BiDi scrambling on Speed Dial row buttons using Unicode isolates (`\u2068...\u2069` for name, `\u2066...\u2069` for number) + `TEXT_DIRECTION_LTR`.
 - Added styled compact `makeEditText()` (`12sp`, rounded `surfaceAlt` + border) for **WE826 Router Settings** and **Phone Number** dialogs so URLs and hints no longer clip horizontally at `1.28×` font scale.
 - Bumped `AndroidManifest.xml` (`versionCode=15`, `versionName=2.5`) and `magisk_modules/qin_gestures/module.prop` (`v2.5`, `versionCode=250`).
+- **Verified live (CI run `52886898297` in `38 s`, published release `gestures-v2.5`):**
+  - `QinGestures-v2.5.apk` (`99,048` B, SHA-256 `784c72eb9075bca8de0c7fa74e4cd2b6b1249575a871dfda580ca956dd0e6c5b`)
+  - `qin_f22_gestures_rotate_edgeback_v2.5.zip` (`98,445` B, SHA-256 `af9a70f49525a1eb811bf47292042cf7b621aa24d37b6a753f50e4af88b0a513`) — archived to `_local_cloud_backup/releases/`.
+  - Installed live (`adb install -r`: `Success`, persisted APK to `/data/adb/modules/qin_gestures/system/app/QinGestures/QinGestures.apk`).
+  - Visually verified on-device at `320×480 dp` @ `1.28×` font scale: **Status** (`Active` / `Granted` / `Connected`), **Speed Dial** (Hebrew names + phone numbers render cleanly LTR without BiDi scrambling), **Tilt-to-Rotate** & **Edge-Back** cards, **Data** tab, and **WE826 Quota Sync Settings** dialog (rounded `surfaceAlt` inputs, unclipped hint).
 
 ## 2026-12-31 — F22 Toolkit `v2.4` (Modules Badge Wrap Fix + Health Refresh Timing)
 - Fixed `Manage modules` pill badges (`Magisk` / `Optional` / `No root`) wrapping vertically next to long titles by moving the single-line pill inline before the subtitle.
