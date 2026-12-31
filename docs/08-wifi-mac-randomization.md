@@ -81,6 +81,15 @@ A minimal, zero-code **static** Runtime Resource Overlay APK (`com.qin.wifi.macr
 
 ---
 
+## Additional Investigation Notes
+
+- **DHCP hostname behavior:** `mIsSendDhcpHostnameEnabled` is `true`, `settings get global device_name` returns `DumberOS`, and `getprop net.hostname` is empty. OpenWrt `dnsmasq` (12-hour lease) associates hostnames with MAC-keyed leases; when the MAC changed, old entries remained separate or reverted to `*` (and `nlbwmon` does not merge records across MACs).
+- **Data Saver:** Enabled in the status bar during diagnosis, unrelated to Wi-Fi MAC selection or DHCP hostnames.
+- **Why `cmd wifi` wasn't used to toggle the setting:** AOSP's Android 14 `WifiShellCommand.buildWifiConfiguration()` requires supplying the WPA2 passphrase to rewrite a saved network with `-r persistent` ([WifiShellCommand.java](https://android.googlesource.com/platform/packages/modules/Wifi/+/refs/heads/android14-release/service/java/com/android/server/wifi/WifiShellCommand.java)). Using the restored Settings **Privacy** UI avoids reading or exposing saved credentials.
+- **Android API constants:** [`RANDOMIZATION_NONE` (`0`)](https://developer.android.com/reference/android/net/wifi/WifiConfiguration#RANDOMIZATION_NONE), [`RANDOMIZATION_PERSISTENT` (`1`)](https://developer.android.com/reference/android/net/wifi/WifiConfiguration#RANDOMIZATION_PERSISTENT), `RANDOMIZATION_NON_PERSISTENT` (`2`), `RANDOMIZATION_AUTO` (`3`).
+
+---
+
 ## Verification & Rollback
 
 ```sh
