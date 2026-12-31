@@ -4,6 +4,10 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — F22 Toolkit `v2.6` (Trim System Fixes Health to Real Patches)
+- Removed **microG Doze** and **Etar Doze** rows plus the **Whitelist Etar in Doze** button from **System Fixes Health** so the card lists only actual Magisk/framework patches (users can toggle app battery usage to **Unrestricted** directly in Android Settings).
+- Bumped `AndroidManifest.xml` (`versionCode=16`, `versionName=2.6`) and `magisk_modules/qin_gestures/module.prop` (`v2.6`, `versionCode=260`).
+
 ## 2026-12-31 — F22 Toolkit `v2.5` (RTL Speed Dial BiDi Fix & Dialog Input Polish)
 - Fixed mixed Hebrew/phone-number BiDi scrambling on Speed Dial row buttons using Unicode isolates (`\u2068...\u2069` for name, `\u2066...\u2069` for number) + `TEXT_DIRECTION_LTR`.
 - Added styled compact `makeEditText()` (`12sp`, rounded `surfaceAlt` + border) for **WE826 Router Settings** and **Phone Number** dialogs so URLs and hints no longer clip horizontally at `1.28×` font scale.

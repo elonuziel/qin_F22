@@ -88,7 +88,6 @@ public final class MainActivity extends Activity {
     private Switch mHealthPowerSwitch;
     private Switch mHealthMobSwitch;
     private boolean mSuppressToggleCb = false;
-    private Button mHealthEtarBtn;
 
     private LinearLayout mBindingsContainer;
     private LinearLayout mSpeedDialContainer;
@@ -585,19 +584,6 @@ public final class MainActivity extends Activity {
         mHealthMeta = makeMuted("", 9.5f);
         mHealthMeta.setPadding(0, dp(6), 0, dp(8));
         healthCard.addView(mHealthMeta);
-
-        mHealthEtarBtn = makeTonalButton("Whitelist Etar in Doze", v -> {
-            Intent it = new Intent(Prefs.ACTION_DOZE_ALLOW_PKG).setPackage(getPackageName());
-            it.putExtra(Prefs.EXTRA_PACKAGE, "ws.xsoh.etar");
-            sendBroadcast(it);
-            Toast.makeText(this, "Whitelisting Etar…", Toast.LENGTH_SHORT).show();
-            mHandler.postDelayed(this::refreshHealthCard, 900);
-        });
-        mHealthEtarBtn.setVisibility(android.view.View.GONE);
-        LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        etLp.setMargins(0, 0, 0, dp(6));
-        healthCard.addView(mHealthEtarBtn, etLp);
 
         healthCard.addView(makePrimaryButton("Check now", v -> requestHealthCheck()));
         mTabSystem.addView(healthCard);
@@ -1278,7 +1264,6 @@ public final class MainActivity extends Activity {
         if (!s.valid) {
             mHealthRows.addView(makeMuted("Open System tab or tap Check now to inspect live patches & Doze.", 10.5f));
             mHealthMeta.setText("");
-            mHealthEtarBtn.setVisibility(android.view.View.GONE);
             return;
         }
 
@@ -1307,18 +1292,8 @@ public final class MainActivity extends Activity {
                 s.audioPolicySha.startsWith(SystemHealthHelper.SHA_AUDIOPOLICY_V11)
                         ? (s.incall2Rows ? "v1.1 · 2-row" : "v1.1") : "Check",
                 s.audioPolicySha.startsWith(SystemHealthHelper.SHA_AUDIOPOLICY_V11) ? 0 : 1);
-        addHealthRow("microG Doze",
-                s.gmsWhitelisted ? "Allowed" : "Missing",
-                s.gmsWhitelisted ? 0 : 2);
-        if (s.etarInstalled) {
-            addHealthRow("Etar Doze",
-                    s.etarWhitelisted ? "Allowed" : "Missing",
-                    s.etarWhitelisted ? 0 : 1);
-        }
 
         mHealthMeta.setText("Checked " + DataQuotaManager.fmtAgo(s.checkedAtMs));
-        mHealthEtarBtn.setVisibility(s.etarInstalled && !s.etarWhitelisted
-                ? android.view.View.VISIBLE : android.view.View.GONE);
     }
 
     private void addHealthRow(String name, String badgeText, int level) {
