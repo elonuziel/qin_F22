@@ -25,6 +25,11 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
   - Archived both zips to `_local_cloud_backup/releases/`.
   - Installed in place (`adb install -r`: `Success`, `versionCode=10`, `versionName=2.0`), persisted APK & LF-clean `module.prop` to `/data/adb/modules/qin_gestures/` (SHA-256 `b3b5cd81...`), and updated `/data/adb/modules/power_lock_in_call/module.prop` (`v2.0` / `versionCode=200`; live `services.jar` already matches `e4bf0830...`).
   - Confirmed `Service[label=F22 Toolkit Service]` bound, `qin_edge_daemon` connected `ESTAB` on `127.0.0.1:47621`, `DE` prefs preserved (`qin_gestures_prefs.xml`, `2,647` B), zero `AndroidRuntime:E`/daemon crashes, and all 4 live target SHA-256 prefixes match `SystemHealthHelper` (`c6524285`, `e4bf0830`, `64baaaa8`, `557e2762`).
+- **Backed up 2 extra local Magisk modules to gitignored `_local_cloud_backup/backups/extra_magisk_modules_2026-12-31/`:**
+  - `profiles_trust_fix.tar.gz` (`36,024` B, SHA-256 `1e5c526f745c6bef6d489b6866a696a953d9522cd1648a0658af70d5b2196601`) — promotes `org.lineageos.profiles` (`Profiles.apk`) to `system_ext/priv-app` with `BLUETOOTH_CONNECT` + location permissions for BT/Wi-Fi trusted unlock.
+  - `aosp_swipe_lib.tar.gz` (`701,908` B, SHA-256 `d65761c10646da33e1ff7aa61f8af5a45112f89be0dd77fec4c9cf799e3dca8a`) — adds 32/64-bit `libjni_latinimegoogle.so` for swipe typing on LatinIME.
+  - *(Other 3 live modules on device: `acc v2025.5.18-dev`, `hosts 1.0`, `zygisk_shamiko v1.2.5`.)*
+- **Published GitHub Releases:** tags `gestures-v2.0` (`F22 Toolkit v2.0`) and `power-v2.0` (`services.jar Fixes v2.0`).
 
 ## 2026-12-31 — Replaced `more_apps` (`com.dumbermini.apps` `0.7.1`) with Official Droid-ify (`v0.7.9`)
 - **Identified `more_apps.apk`:** `/system/product/priv-app/more_apps/more_apps.apk` (`com.dumbermini.apps`, `0.7.1` / `versionCode=710`, `9,932,699` B) is a rebranded Droid-ify fork (databases still named `droidify` `52.9 MB` + `droidify_room` `14.4 MB`, `ic_donate_litecoin.xml`, Shizuku API permission) with DumberOS priv-app silent updates, `dpad_focus_foreground.xml`, and `local_app_countries.xml`.
