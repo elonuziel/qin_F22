@@ -147,7 +147,7 @@ public final class MainActivity extends Activity {
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = makeText("F22 Toolkit", 18, true);
         nameRow.addView(title);
-        TextView verBadge = makeBadge("v2.3", mT.accent, mT.accentSoft);
+        TextView verBadge = makeBadge("v2.4", mT.accent, mT.accentSoft);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vlp.setMargins(dp(6), 0, 0, 0);
@@ -676,25 +676,30 @@ public final class MainActivity extends Activity {
             LinearLayout textCol = new LinearLayout(this);
             textCol.setOrientation(LinearLayout.VERTICAL);
 
-            LinearLayout topLine = new LinearLayout(this);
-            topLine.setOrientation(LinearLayout.HORIZONTAL);
-            topLine.setGravity(Gravity.CENTER_VERTICAL);
             TextView lbl = makeText(m.label, 11.5f, true);
-            topLine.addView(lbl);
+            lbl.setSingleLine(true);
+            lbl.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            textCol.addView(lbl);
+
+            LinearLayout subLine = new LinearLayout(this);
+            subLine.setOrientation(LinearLayout.HORIZONTAL);
+            subLine.setGravity(Gravity.CENTER_VERTICAL);
+            subLine.setPadding(0, dp(2), dp(6), 0);
             TextView badge = m.needsMagisk
                     ? makeBadge("Magisk", mT.warn, mT.warnSoft)
                     : (m.magiskNote.startsWith("No root")
                             ? makeBadge("No root", mT.ok, mT.okSoft)
                             : makeBadge("Optional", mT.accent, mT.accentSoft));
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            blp.setMargins(dp(5), 0, 0, 0);
-            topLine.addView(badge, blp);
-            textCol.addView(topLine);
+            badge.setSingleLine(true);
+            badge.setTextSize(8.5f);
+            badge.setPadding(dp(5), dp(1), dp(5), dp(1));
+            subLine.addView(badge);
 
-            TextView sum = makeMuted(m.summary, 9.5f);
-            sum.setPadding(0, dp(1), dp(6), 0);
-            textCol.addView(sum);
+            TextView sum = makeMuted(m.summary, 9.2f);
+            sum.setPadding(dp(5), 0, 0, 0);
+            subLine.addView(sum, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            textCol.addView(subLine);
 
             row.addView(textCol, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1257,8 +1262,13 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "Edge monitor daemon not connected", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (mHealthRows != null && !SystemHealthHelper.getSnapshot().valid) {
+            mHealthRows.removeAllViews();
+            mHealthRows.addView(makeMuted("Checking live patches & Doze…", 10.5f));
+        }
         sendBroadcast(new Intent(Prefs.ACTION_HEALTH_QUERY).setPackage(getPackageName()));
         mHandler.postDelayed(this::refreshHealthCard, 900);
+        mHandler.postDelayed(this::refreshHealthCard, 2200);
     }
 
     private void refreshHealthCard() {

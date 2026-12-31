@@ -4,6 +4,11 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — F22 Toolkit `v2.4` (Modules Badge Wrap Fix + Health Refresh Timing)
+- Fixed `Manage modules` pill badges (`Magisk` / `Optional` / `No root`) wrapping vertically next to long titles by moving the single-line pill inline before the subtitle.
+- Added `"Checking live patches & Doze…"` placeholder and a second `2.2 s` refresh in `requestHealthCheck()` so the **System** tab populates automatically without tapping **Check now** again.
+- Bumped `AndroidManifest.xml` (`versionCode=14`, `versionName=2.4`) and `magisk_modules/qin_gestures/module.prop` (`v2.4`, `versionCode=240`).
+
 ## 2026-12-31 — F22 Toolkit `v2.3` (Full UI Polish for `320×480 dp` @ `1.28×` Font Scale)
 - Inspected live screenshots across all 4 tabs and the `Manage modules` dialog; fixed every visual defect found:
   - **Invisible white status bar icons on light background:** added proper Day/Night themes (`res/values/styles.xml` with `windowLightStatusBar=true`, `windowLightNavigationBar=true`, `#F4F5F9`; `res/values-night/styles.xml` `#111318`).
