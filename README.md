@@ -13,7 +13,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 ├── CHANGELOG.md                       # Chronological log (including dead-ends & bug fixes)
 ├── .github/workflows/
 │   ├── build-bpf-netmaps-fix.yml      # Validates & packages bpf_netmaps_fix Magisk zip on GH Actions
-│   ├── build-qin-gestures.yml         # Builds QinGestures.apk + Magisk zip from source on GH Actions
+│   ├── build-qin-gestures.yml         # Builds the app and bundles tracked Magisk module zips on app releases
 │   ├── build-enable-doze.yml          # Packages enable_doze Magisk zip on GH Actions
 │   ├── build-hide-broken-sensors.yml  # Validates & packages hide_broken_sensors Magisk zip on GH Actions
 │   ├── build-power-lock-in-call.yml   # Validates & packages power_lock_in_call Magisk zip on GH Actions
@@ -153,8 +153,11 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 ## Building & Releasing with GitHub Actions
 
 ### `qin_gestures` (100% from source — zero secrets needed)
-- Every push to `main` touching `apps/qin_gestures/` or `magisk_modules/qin_gestures/` builds `QinGestures.apk` and `qin_f22_gestures_rotate_edgeback_<ver>.zip` automatically via [`.github/workflows/build-qin-gestures.yml`](.github/workflows/build-qin-gestures.yml).
-- Pushing a tag like `gestures-v1.5` publishes a **GitHub Release** with the zip, APK, and `SHA256SUMS.txt`.
+- Every push to `main` touching app or module sources builds the app and module bundle via [`.github/workflows/build-qin-gestures.yml`](.github/workflows/build-qin-gestures.yml).
+- Pushing a tag like `gestures-v2.7` publishes one **GitHub Release** containing the app APK, its Magisk zip, and zips for every tracked module: `bpf_netmaps_fix`, `enable_doze`, `hide_broken_sensors`, `los_dialer_messaging`, `power_lock_in_call`, and `wifi_mac_rand`, plus `SHA256SUMS.txt`. The Wi-Fi overlay APK is included as well.
+- The Dialer/Messaging zip is copied from the existing checksum-verified `dialer-v1.1` release because its upstream APKs and stock library are intentionally not stored in the repository. The extra local-only modules under `_local_cloud_backup/` (including `profiles_trust_fix`) are not part of the tracked release build.
+- The module bundle is attached only to app releases (`gestures-v*`); the individual module workflows remain available for their own module tags. Tagging/publishing is still an explicit release action.
+- To add the modules to an existing app release, manually run **Build Qin Gestures + All Magisk Modules** on `main` and enter that release's tag (for example `gestures-v2.5`) as `release_tag`. This adds module assets without replacing the existing app assets.
 - **Signing keystore secrets (configured for seamless upgrades):** the repo stores `_local_cloud_backup/keys/debug.keystore` as encrypted GitHub Actions secrets:
   - `QIN_GESTURES_KEYSTORE_B64` (base64 of the keystore file)
   - `QIN_GESTURES_KEYSTORE_PASS`, `QIN_GESTURES_KEY_ALIAS`, `QIN_GESTURES_KEY_PASS`
