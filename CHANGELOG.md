@@ -18,7 +18,13 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
   - Added **`SystemHealthHelper.java`** + on-demand daemon commands (`HEALTH_QUERY`, allowlisted `SET_POWER_ACTION <0|1>`, `SET_MOBILE_ALWAYS_ON <0|1>`, `DOZE_ALLOW_PKG <pkg>` — zero background polling) powering:
     - Live **System Fixes Health** dashboard (`bpf_netmaps_fix`, `services.jar`, `enable_doze` + Deep Doze state, `hide_broken_sensors`, `los_dialer_messaging` + `incall_2rows`, and Doze whitelist checks for `microG` + `Etar` with a one-tap **Whitelist Etar in Doze** button when missing).
     - Quick toggles for **`key_power_button_action`** (`0` Direct lock / `1` Home first) and **`mobile_data_always_on`** (`0` / `1`).
-- *Pending CI build:* Push to `main` to trigger `build-qin-gestures.yml` (`F22 Toolkit v2.0` APK + Magisk zip) and `build-power-lock-in-call.yml` (`services.jar Fixes v2.0` zip), then install & smoke-test live.
+- **Verified live (CI runs `52881409782` in `25 s` & `52881409556` in `5 s`, both green on first run):**
+  - `QinGestures-v2.0.apk` (`90,856` B, SHA-256 `b3b5cd8104940ec3c121c1874b6e2e2b367ae1107fbf8df74b926db40bf8c72d`)
+  - `qin_f22_gestures_rotate_edgeback_v2.0.zip` (`90,746` B, SHA-256 `974ba88def643f14a95bb1d69b9b43a2e94a3d3dfbe500d0bf0f156a4a4429bd`)
+  - `qin_f22_power_lock_in_call_v2.0.zip` (`4,849` B, SHA-256 `94166829b47c7b2472fd0bdee636bc98646da72f2a4d93a30157abe221f293b9`)
+  - Archived both zips to `_local_cloud_backup/releases/`.
+  - Installed in place (`adb install -r`: `Success`, `versionCode=10`, `versionName=2.0`), persisted APK & LF-clean `module.prop` to `/data/adb/modules/qin_gestures/` (SHA-256 `b3b5cd81...`), and updated `/data/adb/modules/power_lock_in_call/module.prop` (`v2.0` / `versionCode=200`; live `services.jar` already matches `e4bf0830...`).
+  - Confirmed `Service[label=F22 Toolkit Service]` bound, `qin_edge_daemon` connected `ESTAB` on `127.0.0.1:47621`, `DE` prefs preserved (`qin_gestures_prefs.xml`, `2,647` B), zero `AndroidRuntime:E`/daemon crashes, and all 4 live target SHA-256 prefixes match `SystemHealthHelper` (`c6524285`, `e4bf0830`, `64baaaa8`, `557e2762`).
 
 ## 2026-12-31 — Replaced `more_apps` (`com.dumbermini.apps` `0.7.1`) with Official Droid-ify (`v0.7.9`)
 - **Identified `more_apps.apk`:** `/system/product/priv-app/more_apps/more_apps.apk` (`com.dumbermini.apps`, `0.7.1` / `versionCode=710`, `9,932,699` B) is a rebranded Droid-ify fork (databases still named `droidify` `52.9 MB` + `droidify_room` `14.4 MB`, `ic_donate_litecoin.xml`, Shizuku API permission) with DumberOS priv-app silent updates, `dpad_focus_foreground.xml`, and `local_app_countries.xml`.
