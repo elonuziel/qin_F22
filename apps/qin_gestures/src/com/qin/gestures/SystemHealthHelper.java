@@ -2,6 +2,11 @@ package com.qin.gestures;
 
 import org.json.JSONObject;
 
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+
 /**
  * Holds the latest on-demand system health snapshot returned by EdgeSwipeDaemon.
  * Never polls in the background — only queried when the user opens the System tab
@@ -22,6 +27,13 @@ public final class SystemHealthHelper {
     public static final String SHA_AUDIOPOLICY_V11 = "557e2762";
     public static final String SHA_AUDIOPOLICY_STOCK = "102b6901";
 
+    public static final String MOD_BPF = "bpf_netmaps_fix";
+    public static final String MOD_SERVICES = "power_lock_in_call";
+    public static final String MOD_DOZE = "enable_doze";
+    public static final String MOD_SENSORS = "hide_broken_sensors";
+    public static final String MOD_DIALER = "los_dialer_messaging";
+    public static final String MOD_WIFI_MAC_RAND = "wifi_mac_rand";
+
     public static final class Snapshot {
         public final boolean valid;
         public final String connectivitySha;
@@ -31,18 +43,21 @@ public final class SystemHealthHelper {
         public final boolean dozeOverlayHidden;
         public final boolean dozeDeepEnabled;
         public final boolean incall2Rows;
+        public final boolean wifiMacRand;
         public final int powerButtonAction; // 0=lock, 1=home, -1=unknown
         public final int mobileDataAlwaysOn; // 0=off, 1=on, -1=unknown
         public final boolean gmsWhitelisted;
         public final boolean etarInstalled;
         public final boolean etarWhitelisted;
+        public final Map<String, String> magiskModules; // id -> "on" | "off" | "missing"
         public final long checkedAtMs;
 
         public Snapshot(boolean valid, String connectivitySha, String servicesSha,
                         String sensorsSha, String audioPolicySha, boolean dozeOverlayHidden,
-                        boolean dozeDeepEnabled, boolean incall2Rows, int powerButtonAction,
-                        int mobileDataAlwaysOn, boolean gmsWhitelisted, boolean etarInstalled,
-                        boolean etarWhitelisted, long checkedAtMs) {
+                        boolean dozeDeepEnabled, boolean incall2Rows, boolean wifiMacRand,
+                        int powerButtonAction, int mobileDataAlwaysOn, boolean gmsWhitelisted,
+                        boolean etarInstalled, boolean etarWhitelisted,
+                        Map<String, String> magiskModules, long checkedAtMs) {
             this.valid = valid;
             this.connectivitySha = connectivitySha;
             this.servicesSha = servicesSha;
@@ -51,17 +66,27 @@ public final class SystemHealthHelper {
             this.dozeOverlayHidden = dozeOverlayHidden;
             this.dozeDeepEnabled = dozeDeepEnabled;
             this.incall2Rows = incall2Rows;
+            this.wifiMacRand = wifiMacRand;
             this.powerButtonAction = powerButtonAction;
             this.mobileDataAlwaysOn = mobileDataAlwaysOn;
             this.gmsWhitelisted = gmsWhitelisted;
             this.etarInstalled = etarInstalled;
             this.etarWhitelisted = etarWhitelisted;
+            this.magiskModules = magiskModules != null
+                    ? Collections.unmodifiableMap(magiskModules)
+                    : Collections.emptyMap();
             this.checkedAtMs = checkedAtMs;
+        }
+
+        public String moduleState(String id) {
+            String st = magiskModules.get(id);
+            return st != null ? st : "missing";
         }
     }
 
     private static volatile Snapshot sSnapshot = new Snapshot(
-            false, "", "", "", "", false, false, false, -1, -1, false, false, false, 0L);
+            false, "", "", "", "", false, false, false, false, -1, -1, false, false, false,
+            Collections.emptyMap(), 0L);
 
     private SystemHealthHelper() {}
 
@@ -73,6 +98,15 @@ public final class SystemHealthHelper {
         if (json == null || json.isEmpty()) return;
         try {
             JSONObject o = new JSONObject(json);
+            Map<String, String> mods = new HashMap<>();
+            JSONObject mo = o.optJSONObject("mods");
+            if (mo != null) {
+                Iterator<String> it = mo.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    mods.put(k, mo.optString(k, "missing"));
+                }
+            }
             sSnapshot = new Snapshot(
                     true,
                     o.optString("conn", ""),
@@ -82,11 +116,13 @@ public final class SystemHealthHelper {
                     o.optBoolean("dozeHidden", false),
                     o.optBoolean("dozeDeep", false),
                     o.optBoolean("incall2", false),
+                    o.optBoolean("wifiMacRand", false),
                     o.optInt("pwrAct", -1),
                     o.optInt("mobOn", -1),
                     o.optBoolean("gmsWl", false),
                     o.optBoolean("etarInst", false),
                     o.optBoolean("etarWl", false),
+                    mods,
                     System.currentTimeMillis()
             );
         } catch (Throwable ignored) {}

@@ -4,6 +4,12 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — F22 Toolkit `v2.7` (`wifi_mac_rand` Health Row + Magisk Module ON/OFF Toggles)
+- Added **`wifi_mac_rand`** (`com.qin.wifi.macrand.overlay` + `config_wifi_connected_mac_randomization_supported=true`) to **System Fixes Health**.
+- Added compact per-module **ON/OFF `Switch` toggles** in **System Fixes Health** for all 6 managed Magisk modules (`bpf_netmaps_fix`, `power_lock_in_call`, `enable_doze`, `hide_broken_sensors`, `los_dialer_messaging`, `wifi_mac_rand`) via new allowlisted `SET_MAGISK_MODULE <id> <0|1>` daemon command (creates/removes `/data/adb/modules/<id>/disable` and shows a *"Reboot to apply module changes"* notice).
+- Fixed stale header version badge (`v2.5` → `v2.7`).
+- Bumped `AndroidManifest.xml` (`versionCode=17`, `versionName=2.7`) and `magisk_modules/qin_gestures/module.prop` (`v2.7`, `versionCode=270`).
+
 ## 2026-12-31 — Wi-Fi MAC Churn Investigation & `wifi_mac_rand` `v1.0` (Static RRO Module)
 - **Full write-up:** [docs/08-wifi-mac-randomization.md](docs/08-wifi-mac-randomization.md)
 - **Confirmed dual root cause (live + stock `nvdata.bin`):**

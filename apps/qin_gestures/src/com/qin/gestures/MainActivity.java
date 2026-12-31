@@ -88,6 +88,7 @@ public final class MainActivity extends Activity {
     private Switch mHealthPowerSwitch;
     private Switch mHealthMobSwitch;
     private boolean mSuppressToggleCb = false;
+    private boolean mHealthRebootPending = false;
 
     private LinearLayout mBindingsContainer;
     private LinearLayout mSpeedDialContainer;
@@ -146,7 +147,7 @@ public final class MainActivity extends Activity {
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = makeText("F22 Toolkit", 18, true);
         nameRow.addView(title);
-        TextView verBadge = makeBadge("v2.5", mT.accent, mT.accentSoft);
+        TextView verBadge = makeBadge("v2.7", mT.accent, mT.accentSoft);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vlp.setMargins(dp(6), 0, 0, 0);
@@ -1272,28 +1273,98 @@ public final class MainActivity extends Activity {
         if (mHealthMobSwitch != null) mHealthMobSwitch.setChecked(s.mobileDataAlwaysOn == 1);
         mSuppressToggleCb = false;
 
-        addHealthRow("bpf_netmaps_fix",
+        addHealthToggleRow(SystemHealthHelper.MOD_BPF, "bpf_netmaps_fix",
                 s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V2) ? "v2.0 OK"
                         : (s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V1) ? "v1.0" : "Check"),
                 s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V2) ? 0
-                        : (s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V1) ? 1 : 2));
-        addHealthRow("services.jar",
+                        : (s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V1) ? 1 : 2), s);
+        addHealthToggleRow(SystemHealthHelper.MOD_SERVICES, "services.jar",
                 s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V2) ? "v2.0 OK"
                         : (s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V1) ? "v1.0" : "Check"),
                 s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V2) ? 0
-                        : (s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V1) ? 1 : 2));
-        addHealthRow("enable_doze",
+                        : (s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V1) ? 1 : 2), s);
+        addHealthToggleRow(SystemHealthHelper.MOD_DOZE, "enable_doze",
                 s.dozeOverlayHidden ? (s.dozeDeepEnabled ? "OK · Deep" : "Hidden") : "Missing",
-                s.dozeOverlayHidden ? 0 : 2);
-        addHealthRow("hide_broken_sensors",
+                s.dozeOverlayHidden ? 0 : 2, s);
+        addHealthToggleRow(SystemHealthHelper.MOD_SENSORS, "hide_broken_sensors",
                 s.sensorsSha.startsWith(SystemHealthHelper.SHA_SENSORS_V1) ? "v1.0 OK" : "Check",
-                s.sensorsSha.startsWith(SystemHealthHelper.SHA_SENSORS_V1) ? 0 : 1);
-        addHealthRow("los_dialer_messaging",
+                s.sensorsSha.startsWith(SystemHealthHelper.SHA_SENSORS_V1) ? 0 : 1, s);
+        addHealthToggleRow(SystemHealthHelper.MOD_DIALER, "los_dialer_messaging",
                 s.audioPolicySha.startsWith(SystemHealthHelper.SHA_AUDIOPOLICY_V11)
                         ? (s.incall2Rows ? "v1.1 · 2-row" : "v1.1") : "Check",
-                s.audioPolicySha.startsWith(SystemHealthHelper.SHA_AUDIOPOLICY_V11) ? 0 : 1);
+                s.audioPolicySha.startsWith(SystemHealthHelper.SHA_AUDIOPOLICY_V11) ? 0 : 1, s);
+        addHealthToggleRow(SystemHealthHelper.MOD_WIFI_MAC_RAND, "wifi_mac_rand",
+                s.wifiMacRand ? "v1.0 OK" : "Off",
+                s.wifiMacRand ? 0 : 1, s);
 
-        mHealthMeta.setText("Checked " + DataQuotaManager.fmtAgo(s.checkedAtMs));
+        String meta = "Checked " + DataQuotaManager.fmtAgo(s.checkedAtMs);
+        if (mHealthRebootPending) {
+            meta += " · Reboot to apply module changes";
+        }
+        mHealthMeta.setText(meta);
+    }
+
+    private void addHealthToggleRow(String moduleId, String name, String liveBadgeText, int liveLevel,
+                                    SystemHealthHelper.Snapshot s) {
+        if (mHealthRows.getChildCount() > 0) {
+            mHealthRows.addView(makeDivider());
+        }
+        String modState = s.moduleState(moduleId);
+        boolean installed = !"missing".equals(modState);
+        boolean enabled = "on".equals(modState);
+
+        String badgeText = liveBadgeText;
+        int level = liveLevel;
+        if (installed && !enabled) {
+            badgeText = liveLevel == 0 ? "Off · reboot" : "Disabled";
+            level = 1;
+        }
+        int fg = level == 0 ? mT.ok : (level == 1 ? mT.warn : mT.bad);
+        int bg = level == 0 ? mT.okSoft : (level == 1 ? mT.warnSoft : mT.badSoft);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        left.setLayoutParams(llp);
+
+        TextView tv = new TextView(this);
+        tv.setText(name);
+        tv.setTextSize(10.5f);
+        tv.setTextColor(mT.text);
+        left.addView(tv);
+
+        TextView badge = makeBadge(badgeText, fg, bg);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(2);
+        badge.setLayoutParams(blp);
+        left.addView(badge);
+
+        row.addView(left);
+
+        if (installed) {
+            Switch sw = new Switch(this);
+            sw.setChecked(enabled);
+            sw.setShowText(false);
+            sw.setOnCheckedChangeListener((b, checked) -> {
+                if (mSuppressToggleCb) return;
+                mHealthRebootPending = true;
+                Intent it = new Intent(Prefs.ACTION_SET_MAGISK_MODULE).setPackage(getPackageName());
+                it.putExtra(Prefs.EXTRA_MODULE_ID, moduleId);
+                it.putExtra(Prefs.EXTRA_ENABLED_BOOL, checked);
+                sendBroadcast(it);
+                mHandler.postDelayed(this::refreshHealthCard, 600);
+            });
+            row.addView(sw);
+        }
+
+        mHealthRows.addView(row);
     }
 
     private void addHealthRow(String name, String badgeText, int level) {

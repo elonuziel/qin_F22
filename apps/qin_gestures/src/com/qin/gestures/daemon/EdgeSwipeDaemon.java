@@ -48,6 +48,23 @@ public final class EdgeSwipeDaemon {
     private static final Object sCellLock = new Object();
     private static int sHeartbeatTick = 0;
 
+    private static final String[] MANAGED_MAGISK_MODULES = {
+            "bpf_netmaps_fix",
+            "power_lock_in_call",
+            "enable_doze",
+            "hide_broken_sensors",
+            "los_dialer_messaging",
+            "wifi_mac_rand"
+    };
+
+    private static boolean isManagedMagiskModule(String id) {
+        if (id == null) return false;
+        for (String m : MANAGED_MAGISK_MODULES) {
+            if (m.equals(id)) return true;
+        }
+        return false;
+    }
+
     private static volatile int sAppliedDensityDpi = 0;
     private static final Object sDensityLock = new Object();
 
@@ -199,6 +216,27 @@ public final class EdgeSwipeDaemon {
                                 sendHealthSnapshot();
                             }, "QinDozeWl").start();
                         }
+                    } else if (line.startsWith("SET_MAGISK_MODULE ")) {
+                        final String[] parts = line.substring(18).trim().split("\\s+");
+                        if (parts.length == 2 && isManagedMagiskModule(parts[0])
+                                && ("0".equals(parts[1]) || "1".equals(parts[1]))) {
+                            final String id = parts[0];
+                            final boolean enable = "1".equals(parts[1]);
+                            new Thread(() -> {
+                                File modDir = new File("/data/adb/modules/" + id);
+                                if (modDir.isDirectory()) {
+                                    File dis = new File(modDir, "disable");
+                                    try {
+                                        if (enable) {
+                                            if (dis.exists()) dis.delete();
+                                        } else {
+                                            if (!dis.exists()) dis.createNewFile();
+                                        }
+                                    } catch (Throwable ignored) {}
+                                }
+                                sendHealthSnapshot();
+                            }, "QinSetMod").start();
+                        }
                     }
                 }
             } catch (Throwable ignored) {
@@ -252,6 +290,28 @@ public final class EdgeSwipeDaemon {
             String ovOut = runReadOutput(new String[]{"/system/bin/cmd", "overlay", "list", "com.android.dialer"});
             boolean incall2 = ovOut.contains("[x]") && ovOut.contains("incall_2rows");
 
+            String wifiOvOut = runReadOutput(new String[]{"/system/bin/cmd", "overlay", "list", "com.android.wifi.resources"});
+            String wifiLookup = runReadOutput(new String[]{
+                    "/system/bin/cmd", "overlay", "lookup",
+                    "com.android.wifi.resources",
+                    "com.android.wifi.resources:bool/config_wifi_connected_mac_randomization_supported"
+            }).trim();
+            boolean wifiMacRand = wifiOvOut.contains("[x]")
+                    && wifiOvOut.contains("com.qin.wifi.macrand.overlay")
+                    && "true".equalsIgnoreCase(wifiLookup);
+
+            org.json.JSONObject mods = new org.json.JSONObject();
+            for (String id : MANAGED_MAGISK_MODULES) {
+                File modDir = new File("/data/adb/modules/" + id);
+                if (!modDir.isDirectory()) {
+                    mods.put(id, "missing");
+                } else if (new File(modDir, "disable").exists()) {
+                    mods.put(id, "off");
+                } else {
+                    mods.put(id, "on");
+                }
+            }
+
             int pwrAct = -1;
             String pwrOut = runReadOutput(new String[]{
                     "/system/bin/content", "query",
@@ -286,6 +346,8 @@ public final class EdgeSwipeDaemon {
             obj.put("dozeHidden", dozeHidden);
             obj.put("dozeDeep", dozeDeep);
             obj.put("incall2", incall2);
+            obj.put("wifiMacRand", wifiMacRand);
+            obj.put("mods", mods);
             obj.put("pwrAct", pwrAct);
             obj.put("mobOn", mobOn);
             obj.put("gmsWl", gmsWl);

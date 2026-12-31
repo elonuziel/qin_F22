@@ -192,6 +192,12 @@ public final class QinGesturesService extends AccessibilityService {
                 if (pkg != null && !pkg.trim().isEmpty()) {
                     sendDaemonLine("DOZE_ALLOW_PKG " + pkg.trim());
                 }
+            } else if (Prefs.ACTION_SET_MAGISK_MODULE.equals(action)) {
+                String id = intent.getStringExtra(Prefs.EXTRA_MODULE_ID);
+                boolean en = intent.getBooleanExtra(Prefs.EXTRA_ENABLED_BOOL, false);
+                if (id != null && !id.trim().isEmpty()) {
+                    sendDaemonLine("SET_MAGISK_MODULE " + id.trim() + " " + (en ? "1" : "0"));
+                }
             }
         }
     };
@@ -252,6 +258,7 @@ public final class QinGesturesService extends AccessibilityService {
         internalFilter.addAction(Prefs.ACTION_SET_POWER_ACTION);
         internalFilter.addAction(Prefs.ACTION_SET_MOBILE_ALWAYS_ON);
         internalFilter.addAction(Prefs.ACTION_DOZE_ALLOW_PKG);
+        internalFilter.addAction(Prefs.ACTION_SET_MAGISK_MODULE);
         registerReceiver(mInternalReceiver, internalFilter, Context.RECEIVER_NOT_EXPORTED);
 
         mCr.registerContentObserver(Settings.Secure.getUriFor("navigation_mode"), false, mSecureObserver);
