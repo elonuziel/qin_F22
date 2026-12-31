@@ -4,6 +4,17 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — Read-Only System Bug Hunt, BPF Blast-Radius Audit, Etar Fix & Orphaned Job Cleanup
+- **Full `/sys/fs/bpf/` audit (48 pinned maps, read-only, documented in [docs/06-bpf-netmaps-stats-bug.md](docs/06-bpf-netmaps-stats-bug.md)):**
+  - Found **11** array-family maps with `max_entries > 1`. Beyond `map_netd_configuration_map` (fixed by `bpf_netmaps_fix` `v2.0`), `timeInState` (`cpu_policy_map`, `policy_freq_idx_map`, `policy_nr_active_map`, `total_time_in_state_map`) is all zeros at boot (`pid_tracked_map` only has index `0` = `system_server`), and `logcat` logs `KernelCpuUid{Freq,Active,Cluster}TimeBpfMapReader: Failed to start tracking`. No patch needed because `/proc/uid_time_in_state` and `/proc/uid_concurrent_{active,policy}_time` work natively on `4.19.191`.
+  - Documented latent empty arrays (`map_block_blocked_ports_map` for ports `>= 64`, `map_dscpPolicy_*`, `map_offload_tether_error_map`), empty `gpuMem`/`gpuWork` maps, `map_netd_stats_map_A` at `54 / 5000` entries right after boot, and why `rm -f` in `bpf_netmaps_fix/post-fs-data.sh` **must stay** (`odrefresh` ran at `02:50:01.184`, `0.46 s` before `post-fs-data.sh` at `02:50:01.644`).
+- **Fixed Etar (`ws.xsoh.etar`, `v1.0.59`, `targetSdk=37`) `AlertWorker` FGS crash (`38×` in 3 min):**
+  - Reinstalling Etar at `02:08:03` changed its UID from `10212` → `10261` and dropped its Doze whitelist exemption, causing `ForegroundServiceStartNotAllowedException` (`mAllowStartForeground false`).
+  - Re-added via `dumpsys deviceidle whitelist +ws.xsoh.etar` (`10261`/`20261 DOZABLE_MATCH` populated natively by `bpf_netmaps_fix` `v2.0`; left user's `REJECT_ALL` network policy intact). Verified live via `EVENT_REMINDER` broadcast → `Worker result SUCCESS`, `0` exceptions.
+- **Removed orphaned `com.google.android.syncadapters.calendar` persisted job (`134×` errors in 3 min):**
+  - Backed up `/data/system/job/jobs_10259.xml` (`JOB #u0a259/111007999`) to `/data/adb/jobs_10259.xml.bak` and deleted it on disk (`cmd jobscheduler cancel` returned `rc=24: Package not found`); clears from memory on next reboot.
+- **Logged Round 7 in [docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md](docs/03-battery-drain/BATTERY_DRAIN_FIX_LOG.md):** no new tombstones since `2026-12-19`, clean `SYSTEM_LAST_KMSG`s, `Enforcing` SELinux, benign `composer@2.1-se` `dump_stack()` & MTK RIL noise ruled out, `me.phh.treble.overlay.doov.r77pro` `power_profile.xml` mismatch noted, WhatsApp `1h 02m` wakelock noted, and `wadb` port `5555` reminder.
+
 ## 2026-12-30 — `bpf_netmaps_fix` `v2.0` (`BpfNetMaps` Init + Native `NetworkStats` Fix, Step A + B)
 - **Full write-up:** [docs/06-bpf-netmaps-stats-bug.md](docs/06-bpf-netmaps-stats-bug.md).
 - **Root cause confirmed via live ARM64 syscall probes:** This `4.19.191` kernel rejects `BPF_MAP_UPDATE_ELEM` with `-EINVAL (-22)` for every `BPF_MAP_TYPE_ARRAY` index `>= 1` (even on fresh temp maps; index `0` and `HASH` maps work). That caused `BpfNetMaps.initBpfMaps()` to abort before opening the remaining 5 BPF maps (leaving `sUidOwnerMap`, `sUidPermissionMap`, `sCookieTagMap`, `sDataSaverEnabledMap`, and `sIngressDiscardMap` `null`) and caused `swapActiveStatsMap()` to fail on every poll (`0 MB` *Settings → Mobile data usage*, empty `UID stats`/`UID tag stats`, continuous `EINVAL` spam).

@@ -235,3 +235,33 @@ Backup of OpenWrt original UCI files is on the router at `/root/backup_phone_wif
 - Zero active Aperture/OneDrive sensors in `dumpsys sensorservice`.
 - `cmd netpolicy list restrict-background-whitelist` → `10107 10151 10156 10192 10228`; `bpf_doze_allow --happy 10151` exited `0`.
 - **Open follow-ups:** disable auto-connect on `<SECONDARY_SSID>` (or block its broken 2.4 GHz AP if managed), audit microG's `34.5m` background GPS, and check whether updating WhatsApp (`2.27.1.71`, `2026-12-20`) clears the awake `XmppLifecycleWorker` loop.
+
+---
+
+## Round 7: Full Read-Only System Bug Hunt, Etar `AlertWorker` Fix & Orphaned Job Cleanup (2026-12-31)
+
+Read-only sweep against `192.168.1.118:5555` (fresh boot, `up 2–3 min`, `Enforcing` SELinux, `charge_full=2946 mAh`, `low_power=1`, `global.mobile_data_always_on=0`, all 6 radio/scan settings `0`, `accd` running, `bpf_netmaps_fix` `v2.0` live).
+
+### Health Check & Ruled-Out Noise
+- **Clean stability baseline:** Zero new tombstones (all from `2026-12-19`), single old ANR (`com.waze`, `2026-12-26`), all recent `SYSTEM_LAST_KMSG`s are clean `reboot`s (note `ro.boot.bootreason=reboot_longkey` looks stale).
+- **SELinux:** `Enforcing`; only minor `hal_fingerprint_oppo_compat` denials (`find` on missing `oppo`/`oplus` fingerprint hwservices) and `2` `untrusted_app_30` `netlink_route_socket` denials.
+- **`dmesg` `Call trace:` at `141.315s`:** Benign MTK debug `dump_stack()` inside `_primary_path_unlock()` during `primary_display_resume()`.
+- **Other benign GSI/vendor noise:** `RILMUXD` (`EINTR`) + `RmcOemUrcHandler` (`rfCableStatusReaderLoop: count:-1`, ~7×/18s), `SoundTriggerMiddlewareImpl`, `WiredAccessoryManager` (`qcom,msm-ext-disp`), `BootReceiver` (`trace_pipe`), `keystore2` (`STRONGBOX`), `treble-overlay-tethering-nobpf.apk` (properly skipped).
+- **Device overlay mismatch noted (left untouched):** `me.phh.treble.overlay.doov.r77pro` is `[x]` enabled on the F22 Pro and overrides `framework-res` `xml/power_profile`; `batterystats` still uses the kernel's `2946 mAh` capacity, so this only affects per-app mAh *estimates*.
+- **WhatsApp (`u0a228`):** Still top background burner in `--charged` window (`1h 02m 14s` partial wakelock, `40m 04s` CPU, `WiFi kernel active time: 4h 03m / 12h 07m`, `33.4%`). Left untouched (user-side update).
+- **Security reminder:** `adbd` is bound on `*:5555` (`wadb` running) — disable when finished debugging.
+- **Full BPF `ARRAY` map blast-radius audit:** Recorded in [docs/06-bpf-netmaps-stats-bug.md](../06-bpf-netmaps-stats-bug.md) (`timeInState` BPF maps broken at boot with working procfs fallback; `odrefresh` runs `0.46 s` before `post-fs-data.sh`, so `rm -f` must stay).
+
+### Changes Applied
+
+| # | Target | Action | Before | After | Rollback |
+|---|--------|--------|--------|-------|----------|
+| 11a | Etar (`ws.xsoh.etar`, `v1.0.59`, `targetSdk=37`) | Re-added to Doze whitelist (`dumpsys deviceidle whitelist +ws.xsoh.etar`) | Reinstalled at `2026-12-31 02:08:03` with new UID `10261` (lost old UID `10212` exemption); `AlertWorker` threw `ForegroundServiceStartNotAllowedException` **38× in 3 min** (`mAllowStartForeground false`) | Whitelisted (`user,ws.xsoh.etar,10261`); `sUidOwnerMap` natively populated `10261`/`20261 DOZABLE_MATCH`; live `EVENT_REMINDER` test ran `AlertWorker` foreground service cleanly (`Worker result SUCCESS`, `0` exceptions). User's `REJECT_ALL` (`262144`) network policy left untouched. | `dumpsys deviceidle whitelist -ws.xsoh.etar` |
+| 11b | Orphaned `com.google.android.syncadapters.calendar` job (`JOB #u0a259/111007999`) | Backed up `/data/system/job/jobs_10259.xml` → `/data/adb/jobs_10259.xml.bak` and deleted `/data/system/job/jobs_10259.xml` (`cmd jobscheduler cancel` failed with `rc=24: Package not found`) | Uninstalled package persisted a daily job spamming `E JobScheduler.Background: Couldn't determine stopped state for unknown package` **134× in 3 min** | File removed on disk (clears from memory on next reboot; other uninstalled-package refs in `notification_policy.xml`/`packages.xml`/`app_idle_stats.xml` left untouched) | `cp /data/adb/jobs_10259.xml.bak /data/system/job/jobs_10259.xml` + reboot |
+
+### Live Verification (2026-12-31 03:04 IST)
+- `dumpsys deviceidle whitelist | grep etar` → `user,ws.xsoh.etar,10261`
+- `dumpsys connectivity trafficcontroller | grep -E '10261|20261'` → `10261 DOZABLE_MATCH`, `20261 DOZABLE_MATCH`
+- Live broadcast `am broadcast -n ws.xsoh.etar/com.android.calendar.alerts.AlertReceiver -a android.intent.action.EVENT_REMINDER` → `Successfully set worker to run in foreground` + `Worker result SUCCESS` (zero `ForegroundServiceStartNotAllowedException`).
+- `/data/system/job/jobs_10259.xml` confirmed absent; backup saved at `/data/adb/jobs_10259.xml.bak`.
+- **Follow-up after next reboot:** confirm `dumpsys jobscheduler | grep -c syncadapters.calendar` → `0` and `E JobScheduler.Background` spam is gone.

@@ -268,3 +268,41 @@ Fixing `array_map_update_elem` directly is impractical without kernel source (an
 ### Caveats / Notes
 - **Long-uptime map capacity:** Because `map_netd_stats_map_A` is never cleared, `(uid, tag, cnt_set, iface)` entries accumulate until reboot (or app uninstall via `removeUidsLocked`). Right after boot it holds `66` entries (well under AOSP's default `5000`-entry hash map limit).
 - **`qin_gestures` `v1.8` interaction:** `DataQuotaManager` prefers `NetworkStatsManager` when non-zero, so it will now read native Android stats starting from the `v2.0` boot (earlier current-cycle usage recorded before `v2.0` won't exist in Android's newly created history files).
+
+---
+
+## Full `/sys/fs/bpf/` Blast-Radius Audit (**2026-12-31**, Read-Only)
+
+Audited all **48** pinned BPF maps under `/sys/fs/bpf/` using temporary static ARM64 ELF read-only probes (`BPF_OBJ_GET` + `BPF_OBJ_GET_INFO_BY_FD` + `BPF_MAP_GET_NEXT_KEY` + `BPF_MAP_LOOKUP_ELEM`; zero live maps modified, probes deleted immediately from `/data/local/tmp/`).
+
+### All 11 Array-Family Maps with `max_entries > 1`
+| Map | Type | `max_entries` | Live Non-Zero Entries | Status / Impact |
+| --- | --- | ---: | --- | --- |
+| `netd_shared/map_netd_configuration_map` | `ARRAY` | `2` | `[(0, 520)]` | **Fixed by `bpf_netmaps_fix` `v2.0`** (index `1` stuck at `0`, reads `sStatsMapA` only) |
+| `map_timeInState_pid_tracked_map` | `ARRAY` | `8` | `[(0, 0x1_000005b6)]` (slot `0` = `system_server` PID `1462`, count `1`) | Index `0` succeeds; slots `1..7` will fail with `-EINVAL` |
+| `map_timeInState_cpu_policy_map` | `ARRAY` | `1024` | `0` (all zeros) | **Broken at boot** (see below) |
+| `map_timeInState_policy_freq_idx_map` | `ARRAY` | `1024` | `0` (all zeros) | **Broken at boot** |
+| `map_timeInState_policy_nr_active_map` | `ARRAY` | `1024` | `0` (all zeros) | **Broken at boot** |
+| `map_timeInState_total_time_in_state_map` | `PERCPU_ARRAY` | `64` | `0` (all zeros) | **Broken at boot** |
+| `net_shared/map_block_blocked_ports_map` | `ARRAY` | `1024` | `0` (unused) | Latent: blocking any port `>= 64` uses index `port / 64 >= 1` (`-EINVAL`) |
+| `net_shared/map_dscpPolicy_ipv4_dscp_policies_map` | `ARRAY` | `16` | `0` (unused) | Latent if DSCP policy rules use index `>= 1` |
+| `net_shared/map_dscpPolicy_ipv6_dscp_policies_map` | `ARRAY` | `16` | `0` (unused) | Latent if DSCP policy rules use index `>= 1` |
+| `tethering/map_offload_tether_error_map` | `ARRAY` | `26` | `0` (unused) | Latent when tethering BPF offload runs |
+| `tethering/map_test_bitmap` | `ARRAY` | `2` | `0` (unused) | Test map only |
+
+### `timeInState` & `gpuWork`/`gpuMem` Findings
+- All dependent `timeInState` hash maps (`freq_to_idx_map`, `uid_time_in_state_map`, `uid_concurrent_times_map`, `uid_last_update_map`, `pid_time_in_state_map`) are **empty (`CNT=0`)**.
+- Confirmed in `logcat`:
+  - `W KernelCpuUidFreqTimeBpfMapReader: Failed to start tracking`
+  - `W KernelCpuUidActiveTimeBpfMapReader: Failed to start tracking`
+  - `W KernelCpuUidClusterTimeBpfMapReader: Failed to start tracking`
+- **No user-facing fix needed:** `/proc/uid_time_in_state`, `/proc/uid_concurrent_active_time`, and `/proc/uid_concurrent_policy_time` all exist and populate live on `4.19.191`, so `batterystats` falls back to procfs cleanly.
+- `map_gpuMem_gpu_mem_total_map` and `map_gpuWork_gpu_work_map` are also empty (`CNT=0`) — unused/unsupported on this `4.19.191` MTK kernel.
+- `map_netd_stats_map_A` held `54 / 5000` entries shortly after boot (healthy; `map_netd_stats_map_B` = `0`).
+
+### `odrefresh` vs. `post-fs-data.sh` Ordering Note (Do **Not** Remove `rm -f`!)
+- Verified exact timestamps during the `2026-12-31 02:50` cold boot:
+  - `/data/misc/apexdata/com.android.art/dalvik-cache/cache-info.xml`: `02:50:01.184` (`odrefresh` ran **before** Magisk `post-fs-data.sh`, compiling the **stock** `service-connectivity.jar`, CRC `71a4a094`).
+  - `/data/adb/bpf_netmaps_fix.log`: `02:50:01.644` (`post-fs-data.sh` ran `0.46 s` **after** `odrefresh`, deleting the stock `.odex`/`.vdex` and bind-mounting the patched `v2.0` JAR).
+- **Result:** `system_server` maps `/apex/com.android.tethering/javalib/service-connectivity.jar` directly (verified in `/proc/<pid>/maps`), and there are no `*service-connectivity*` files under `/data/misc/apexdata/com.android.art/dalvik-cache/arm64/`.
+- **Why we left `post-fs-data.sh` unchanged:** Removing the `rm -f` lines would let `system_server` load the stale **stock** `.odex` compiled before bind-mounting — silently disabling `bpf_netmaps_fix` `v2.0`! The ~1–2 s boot-time recompile is the intentional safety cost of patching an APEX JAR via Magisk `post-fs-data`.
