@@ -9,6 +9,10 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 - Tagged `[Needs Magisk]` modules (`Corner Swipe → Assistant`, `Per-App Auto Zoom-Out`, `System Health & Toggles`) and added per-module root/optional/no-root notes directly inside the **Manage modules** picker.
 - Added a root/no-root note to the fresh-install empty-state welcome card, plus inline amber notices (shown **only** when the Magisk daemon isn't connected) inside the **Status**, **Corner Swipe**, **Per-App Auto Zoom-Out**, and **Device Toggles** cards.
 - Bumped `AndroidManifest.xml` (`versionCode=12`, `versionName=2.2`) and `magisk_modules/qin_gestures/module.prop` (`v2.2`, `versionCode=220`).
+- **Verified live (CI run `52883977900` in `35 s`, published release `gestures-v2.2`):**
+  - `QinGestures-v2.2.apk` (`99,048` B, SHA-256 `bac59a8e7296e0cd3f36c83ddfdf2ae21d1d82cec8f873e022c803216df5666b`)
+  - `qin_f22_gestures_rotate_edgeback_v2.2.zip` (`95,768` B, SHA-256 `c477b9248214ef1cd3ae0434221e6880f885673d7ce8bc488b0335cca71c093a`) — archived to `_local_cloud_backup/releases/`.
+  - Installed in place (`adb install -r`: `Success`), persisted APK & LF-clean `module.prop` to `/data/adb/modules/qin_gestures/`, `qin_edge_daemon` `ESTAB` on `127.0.0.1:47621`, zero crashes.
 
 ## 2026-12-31 — F22 Toolkit `v2.1` (Plug-and-Play Modules, All OFF on Fresh Install)
 - **Added `ToolkitModules.java` registry** turning all **9** features into independent plug-and-play modules (`rotate`, `edge_back`, `corner_assist`, `key_bindings`, `speed_dial`, `app_lock`, `auto_zoom`, `data_quota`, `system_health`) with `clearData()` support and clean file isolation for permanent removal later.
