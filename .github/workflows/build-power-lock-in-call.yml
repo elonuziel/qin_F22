@@ -6,6 +6,7 @@ on:
     paths:
       - "magisk_modules/power_lock_in_call/**"
       - "scripts/patch_services_power.py"
+      - "scripts/patch_services_zoom.py"
       - ".github/workflows/build-power-lock-in-call.yml"
     tags:
       - "power-v*"
@@ -13,6 +14,7 @@ on:
     paths:
       - "magisk_modules/power_lock_in_call/**"
       - "scripts/patch_services_power.py"
+      - "scripts/patch_services_zoom.py"
       - ".github/workflows/build-power-lock-in-call.yml"
   workflow_dispatch:
 
@@ -31,7 +33,7 @@ jobs:
           for f in magisk_modules/power_lock_in_call/*.sh magisk_modules/power_lock_in_call/META-INF/com/google/android/update-binary; do
             sh -n "$f"
           done
-          python3 -m py_compile scripts/patch_services_power.py
+          python3 -m py_compile scripts/patch_services_power.py scripts/patch_services_zoom.py
           echo "All shell and Python scripts passed syntax checks."
 
       - name: Read module version

@@ -4,6 +4,22 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — F22 Toolkit `v2.0` (Rebrand, 4-Tab UI, System Health Dashboard) & Unified `services.jar` `v2.0`
+- **Phase 1 — Hygiene & Eliminated Live `services.jar` Drift:**
+  - Added `.gitattributes` enforcing `eol=lf` on `*.sh`, `update-binary`, `*.prop`, `*.py`, `*.yml`/`*.yaml`, `*.java`, and `*.xml`.
+  - Upgraded `magisk_modules/power_lock_in_call/` to **`v2.0`** (`versionCode=200`, name **`F22 Toolkit — services.jar Fixes (In-Call Lock + sw481dp Zoom)`**), keeping the existing module ID for seamless in-place upgrade.
+  - Folded the previously live-only `sw481dp` zoom-out patch (`classes3.dex`, `scripts/patch_services_zoom.py`) directly into `customize.sh` alongside the `power_lock_in_call` patch (`classes2.dex`). Handles **all 3 inputs** cleanly with SHA-256 verification and `dex2oat64 --compiler-filter=verify`: stock (`900706d4...`), `v1.0` (`a1e5a3a8...`), or `v2.0` (`e4bf0830...`).
+  - Updated `.github/workflows/build-power-lock-in-call.yml` to watch & `py_compile` `scripts/patch_services_zoom.py`.
+  - Kept `enable_doze`, `bpf_netmaps_fix`, `hide_broken_sensors`, and `los_dialer_messaging` intentionally separate for clean rollback/partition isolation.
+- **Phase 2 — Rebranded `qin_gestures` → `F22 Toolkit` (`v2.0`, `versionCode=10`, Magisk module `v2.0` / `versionCode=200`):**
+  - Kept internal Android package ID `com.qin.gestures` for seamless in-place upgrade (preserving all settings, bindings, speed dials, app lock list, permissions, and Accessibility toggle).
+  - Updated display strings (`F22 Toolkit`, `F22 Toolkit Service`), `AndroidManifest.xml`, and `magisk_modules/qin_gestures/module.prop`.
+  - Refactored `MainActivity.java` into a crisp **4-tab UI**: **Controls** (Status, Keypad Bindings, Speed Dial, Corner Assistant, Tilt-to-Rotate, Edge-Back) | **Apps** (Protected App Lock, Per-App Auto Zoom-Out) | **Data** (WE826 100 GB Quota Sync) | **System** *(new!)*.
+  - Added **`SystemHealthHelper.java`** + on-demand daemon commands (`HEALTH_QUERY`, allowlisted `SET_POWER_ACTION <0|1>`, `SET_MOBILE_ALWAYS_ON <0|1>`, `DOZE_ALLOW_PKG <pkg>` — zero background polling) powering:
+    - Live **System Fixes Health** dashboard (`bpf_netmaps_fix`, `services.jar`, `enable_doze` + Deep Doze state, `hide_broken_sensors`, `los_dialer_messaging` + `incall_2rows`, and Doze whitelist checks for `microG` + `Etar` with a one-tap **Whitelist Etar in Doze** button when missing).
+    - Quick toggles for **`key_power_button_action`** (`0` Direct lock / `1` Home first) and **`mobile_data_always_on`** (`0` / `1`).
+- *Pending CI build:* Push to `main` to trigger `build-qin-gestures.yml` (`F22 Toolkit v2.0` APK + Magisk zip) and `build-power-lock-in-call.yml` (`services.jar Fixes v2.0` zip), then install & smoke-test live.
+
 ## 2026-12-31 — Replaced `more_apps` (`com.dumbermini.apps` `0.7.1`) with Official Droid-ify (`v0.7.9`)
 - **Identified `more_apps.apk`:** `/system/product/priv-app/more_apps/more_apps.apk` (`com.dumbermini.apps`, `0.7.1` / `versionCode=710`, `9,932,699` B) is a rebranded Droid-ify fork (databases still named `droidify` `52.9 MB` + `droidify_room` `14.4 MB`, `ic_donate_litecoin.xml`, Shizuku API permission) with DumberOS priv-app silent updates, `dpad_focus_foreground.xml`, and `local_app_countries.xml`.
 - **Full local backup saved to gitignored `_local_cloud_backup/backups/more_apps_2026-12-31/`:**

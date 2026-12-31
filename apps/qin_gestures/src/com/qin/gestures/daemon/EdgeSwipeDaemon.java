@@ -161,6 +161,41 @@ public final class EdgeSwipeDaemon {
                     } else if (line.startsWith("CELL_QUERY")) {
                         final String reqCycle = line.length() > 10 ? line.substring(10).trim() : "";
                         new Thread(() -> updateAndSendCellStats(reqCycle, true), "QinCellQuery").start();
+                    } else if (line.equals("HEALTH_QUERY")) {
+                        new Thread(EdgeSwipeDaemon::sendHealthSnapshot, "QinHealthQuery").start();
+                    } else if (line.startsWith("SET_POWER_ACTION ")) {
+                        final String v = line.substring(17).trim();
+                        if ("0".equals(v) || "1".equals(v)) {
+                            new Thread(() -> {
+                                runSilent(new String[]{
+                                        "/system/bin/content", "insert",
+                                        "--uri", "content://lineagesettings/system",
+                                        "--bind", "name:s:key_power_button_action",
+                                        "--bind", "value:i:" + v
+                                });
+                                sendHealthSnapshot();
+                            }, "QinSetPwr").start();
+                        }
+                    } else if (line.startsWith("SET_MOBILE_ALWAYS_ON ")) {
+                        final String v = line.substring(21).trim();
+                        if ("0".equals(v) || "1".equals(v)) {
+                            new Thread(() -> {
+                                runSilent(new String[]{
+                                        "/system/bin/settings", "put", "global", "mobile_data_always_on", v
+                                });
+                                sendHealthSnapshot();
+                            }, "QinSetMob").start();
+                        }
+                    } else if (line.startsWith("DOZE_ALLOW_PKG ")) {
+                        final String pkg = line.substring(15).trim();
+                        if (!pkg.isEmpty() && PKG_PATTERN.matcher(pkg).matches()) {
+                            new Thread(() -> {
+                                runSilent(new String[]{
+                                        "/system/bin/dumpsys", "deviceidle", "whitelist", "+" + pkg
+                                });
+                                sendHealthSnapshot();
+                            }, "QinDozeWl").start();
+                        }
                     }
                 }
             } catch (Throwable ignored) {
@@ -198,6 +233,119 @@ public final class EdgeSwipeDaemon {
                 sCornerThresholdPx = Integer.parseInt(p[15]);
             }
         } catch (Throwable ignored) {}
+    }
+
+    private static void sendHealthSnapshot() {
+        try {
+            String connSha = sha256Prefix("/apex/com.android.tethering/javalib/service-connectivity.jar");
+            String svcSha = sha256Prefix("/system/framework/services.jar");
+            String sensSha = sha256Prefix("/vendor/lib64/hw/sensors.mt6768.so");
+            String audSha = sha256Prefix("/system/lib64/libaudiopolicymanagerdefault.so");
+            boolean dozeHidden = !new File("/system/product/overlay/TrebleDisableAutoPowerModes.apk").exists();
+
+            String deepOut = runReadOutput(new String[]{"/system/bin/dumpsys", "deviceidle", "enabled", "deep"});
+            boolean dozeDeep = deepOut.trim().equals("1") || deepOut.trim().equalsIgnoreCase("true");
+
+            String ovOut = runReadOutput(new String[]{"/system/bin/cmd", "overlay", "list", "com.android.dialer"});
+            boolean incall2 = ovOut.contains("[x]") && ovOut.contains("incall_2rows");
+
+            int pwrAct = -1;
+            String pwrOut = runReadOutput(new String[]{
+                    "/system/bin/content", "query",
+                    "--uri", "content://lineagesettings/system",
+                    "--where", "name='key_power_button_action'"
+            });
+            Matcher pm = Pattern.compile("value=(\\d+)").matcher(pwrOut);
+            if (pm.find()) {
+                pwrAct = Integer.parseInt(pm.group(1));
+            }
+
+            int mobOn = -1;
+            String mobOut = runReadOutput(new String[]{
+                    "/system/bin/settings", "get", "global", "mobile_data_always_on"
+            }).trim();
+            if ("0".equals(mobOut) || "1".equals(mobOut)) {
+                mobOn = Integer.parseInt(mobOut);
+            }
+
+            String wlOut = runReadOutput(new String[]{"/system/bin/dumpsys", "deviceidle", "whitelist"});
+            boolean gmsWl = wlOut.contains(",com.google.android.gms,");
+            boolean etarWl = wlOut.contains(",ws.xsoh.etar,");
+
+            String etarPath = runReadOutput(new String[]{"/system/bin/pm", "path", "ws.xsoh.etar"}).trim();
+            boolean etarInst = etarPath.startsWith("package:");
+
+            org.json.JSONObject obj = new org.json.JSONObject();
+            obj.put("conn", connSha);
+            obj.put("svc", svcSha);
+            obj.put("sens", sensSha);
+            obj.put("aud", audSha);
+            obj.put("dozeHidden", dozeHidden);
+            obj.put("dozeDeep", dozeDeep);
+            obj.put("incall2", incall2);
+            obj.put("pwrAct", pwrAct);
+            obj.put("mobOn", mobOn);
+            obj.put("gmsWl", gmsWl);
+            obj.put("etarInst", etarInst);
+            obj.put("etarWl", etarWl);
+            sendLine("HEALTH " + obj.toString());
+        } catch (Throwable ignored) {}
+    }
+
+    private static String sha256Prefix(String path) {
+        File f = new File(path);
+        if (!f.exists()) return "";
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = fis.read(buf)) > 0) {
+                md.update(buf, 0, n);
+            }
+            byte[] digest = md.digest();
+            StringBuilder sb = new StringBuilder(16);
+            for (int i = 0; i < 8 && i < digest.length; i++) {
+                sb.append(String.format(Locale.US, "%02x", digest[i] & 0xFF));
+            }
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static void runSilent(String[] cmd) {
+        Process p = null;
+        try {
+            p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            p.waitFor();
+        } catch (Throwable ignored) {
+        } finally {
+            if (p != null) {
+                try { p.destroy(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static String runReadOutput(String[] cmd) {
+        Process p = null;
+        StringBuilder sb = new StringBuilder();
+        try {
+            p = new ProcessBuilder(cmd).redirectErrorStream(false).start();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    sb.append(line).append('\n');
+                }
+            }
+            p.waitFor();
+        } catch (Throwable ignored) {
+        } finally {
+            if (p != null) {
+                try { p.destroy(); } catch (Throwable ignored) {}
+            }
+        }
+        return sb.toString();
     }
 
     private static void handleInjectKey(String codeStr) {

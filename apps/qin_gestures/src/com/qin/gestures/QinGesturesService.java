@@ -151,15 +151,28 @@ public final class QinGesturesService extends AccessibilityService {
     private final BroadcastReceiver mInternalReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (intent == null || intent.getAction() == null || mAppLockController == null) return;
+            if (intent == null || intent.getAction() == null) return;
             String action = intent.getAction();
-            String pkg = intent.getStringExtra(Prefs.EXTRA_PACKAGE);
-            if (Prefs.ACTION_APPLOCK_UI_READY.equals(action)) {
-                mAppLockController.onUiReady(pkg);
-            } else if (Prefs.ACTION_APPLOCK_RESULT.equals(action)) {
+            if (Prefs.ACTION_APPLOCK_UI_READY.equals(action) && mAppLockController != null) {
+                mAppLockController.onUiReady(intent.getStringExtra(Prefs.EXTRA_PACKAGE));
+            } else if (Prefs.ACTION_APPLOCK_RESULT.equals(action) && mAppLockController != null) {
+                String pkg = intent.getStringExtra(Prefs.EXTRA_PACKAGE);
                 boolean unlocked = intent.getBooleanExtra(Prefs.EXTRA_UNLOCKED, false);
                 boolean goHome = intent.getBooleanExtra(Prefs.EXTRA_GO_HOME, false);
                 mAppLockController.onAuthResult(pkg, unlocked, goHome);
+            } else if (Prefs.ACTION_HEALTH_QUERY.equals(action)) {
+                sendDaemonLine("HEALTH_QUERY");
+            } else if (Prefs.ACTION_SET_POWER_ACTION.equals(action)) {
+                int v = intent.getIntExtra(Prefs.EXTRA_VALUE_INT, -1);
+                if (v == 0 || v == 1) sendDaemonLine("SET_POWER_ACTION " + v);
+            } else if (Prefs.ACTION_SET_MOBILE_ALWAYS_ON.equals(action)) {
+                int v = intent.getIntExtra(Prefs.EXTRA_VALUE_INT, -1);
+                if (v == 0 || v == 1) sendDaemonLine("SET_MOBILE_ALWAYS_ON " + v);
+            } else if (Prefs.ACTION_DOZE_ALLOW_PKG.equals(action)) {
+                String pkg = intent.getStringExtra(Prefs.EXTRA_PACKAGE);
+                if (pkg != null && !pkg.trim().isEmpty()) {
+                    sendDaemonLine("DOZE_ALLOW_PKG " + pkg.trim());
+                }
             }
         }
     };
@@ -218,6 +231,10 @@ public final class QinGesturesService extends AccessibilityService {
         IntentFilter internalFilter = new IntentFilter();
         internalFilter.addAction(Prefs.ACTION_APPLOCK_RESULT);
         internalFilter.addAction(Prefs.ACTION_APPLOCK_UI_READY);
+        internalFilter.addAction(Prefs.ACTION_HEALTH_QUERY);
+        internalFilter.addAction(Prefs.ACTION_SET_POWER_ACTION);
+        internalFilter.addAction(Prefs.ACTION_SET_MOBILE_ALWAYS_ON);
+        internalFilter.addAction(Prefs.ACTION_DOZE_ALLOW_PKG);
         registerReceiver(mInternalReceiver, internalFilter, Context.RECEIVER_NOT_EXPORTED);
 
         mCr.registerContentObserver(Settings.Secure.getUriFor("navigation_mode"), false, mSecureObserver);
@@ -644,6 +661,8 @@ public final class QinGesturesService extends AccessibilityService {
                             DataQuotaManager.onDaemonCellStats(QinGesturesService.this, cycle, rx, tx);
                         } catch (Throwable ignored) {}
                     }
+                } else if (line.startsWith("HEALTH ")) {
+                    SystemHealthHelper.onHealthJson(line.substring(7).trim());
                 } else if (line.startsWith("TRUST ")) {
                     String csv = line.substring(6).trim();
                     final Set<String> pkgs = new LinkedHashSet<>();

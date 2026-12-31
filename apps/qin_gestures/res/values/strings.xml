@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Qin Gestures</string>
-    <string name="service_label">Qin Rotate &amp; Edge Back</string>
-    <string name="service_description">Shows a bottom-left tilt-to-rotate suggestion button when auto-rotate is off, and restores left/right edge swipe-to-go-back on DumberOS.</string>
+    <string name="app_name">F22 Toolkit</string>
+    <string name="service_label">F22 Toolkit Service</string>
+    <string name="service_description">Restores tilt-to-rotate, edge-back, corner assistant, keypad bindings, speed dial, OS-wide app lock, per-app auto zoom-out, WE826 quota sync, and system health checks on DumberOS.</string>
     <string name="quota_tile_label">100 GB Data</string>
 </resources>

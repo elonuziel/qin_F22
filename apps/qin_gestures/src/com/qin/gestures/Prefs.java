@@ -25,7 +25,12 @@ public final class Prefs {
     public static final String ACTION_KEY_DETECTED = "com.qin.gestures.ACTION_KEY_DETECTED";
     public static final String ACTION_APPLOCK_RESULT = "com.qin.gestures.ACTION_APPLOCK_RESULT";
     public static final String ACTION_APPLOCK_UI_READY = "com.qin.gestures.ACTION_APPLOCK_UI_READY";
+    public static final String ACTION_HEALTH_QUERY = "com.qin.gestures.ACTION_HEALTH_QUERY";
+    public static final String ACTION_SET_POWER_ACTION = "com.qin.gestures.ACTION_SET_POWER_ACTION";
+    public static final String ACTION_SET_MOBILE_ALWAYS_ON = "com.qin.gestures.ACTION_SET_MOBILE_ALWAYS_ON";
+    public static final String ACTION_DOZE_ALLOW_PKG = "com.qin.gestures.ACTION_DOZE_ALLOW_PKG";
     public static final String EXTRA_KEY_CODE = "key_code";
+    public static final String EXTRA_VALUE_INT = "value_int";
     public static final String EXTRA_PACKAGE = "package";
     public static final String EXTRA_APP_LABEL = "app_label";
     public static final String EXTRA_UNLOCKED = "unlocked";

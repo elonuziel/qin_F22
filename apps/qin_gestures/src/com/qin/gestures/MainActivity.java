@@ -59,6 +59,19 @@ public final class MainActivity extends Activity {
     private Button mCornerAssistBtn;
     private Button mSpeedScopeBtn;
     private Button mSpeedModeBtn;
+    private LinearLayout mTabControls;
+    private LinearLayout mTabApps;
+    private LinearLayout mTabData;
+    private LinearLayout mTabSystem;
+    private Button[] mTabButtons;
+    private int mActiveTab = 0;
+
+    private TextView mHealthStatus;
+    private TextView mHealthMeta;
+    private Button mHealthPowerBtn;
+    private Button mHealthMobBtn;
+    private Button mHealthEtarBtn;
+
     private LinearLayout mBindingsContainer;
     private LinearLayout mSpeedDialContainer;
     private float mD;
@@ -103,14 +116,46 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(14), dp(14), dp(14), dp(28));
         scroll.addView(root);
 
-        TextView title = makeText("Qin Gestures", 19, true);
+        TextView title = makeText("F22 Toolkit", 19, true);
         title.setPadding(0, 0, 0, dp(2));
         root.addView(title);
 
-        TextView sub = makeText("Rotate, edge-back, key bindings & speed dial", 11, false);
+        TextView sub = makeText("v2.0 · Controls, apps, data quota & system health", 11, false);
         sub.setAlpha(0.75f);
-        sub.setPadding(0, 0, 0, dp(10));
+        sub.setPadding(0, 0, 0, dp(8));
         root.addView(sub);
+
+        // 4-tab bar
+        LinearLayout tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setPadding(0, 0, 0, dp(10));
+        String[] tabNames = {"Controls", "Apps", "Data", "System"};
+        mTabButtons = new Button[tabNames.length];
+        for (int i = 0; i < tabNames.length; i++) {
+            final int idx = i;
+            Button tb = makeButton(tabNames[i], v -> selectTab(idx));
+            tb.setTextSize(11);
+            tb.setPadding(dp(2), dp(6), dp(2), dp(6));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            tlp.setMargins(i == 0 ? 0 : dp(2), 0, i == tabNames.length - 1 ? 0 : dp(2), 0);
+            tabBar.addView(tb, tlp);
+            mTabButtons[i] = tb;
+        }
+        root.addView(tabBar);
+
+        mTabControls = new LinearLayout(this);
+        mTabControls.setOrientation(LinearLayout.VERTICAL);
+        mTabApps = new LinearLayout(this);
+        mTabApps.setOrientation(LinearLayout.VERTICAL);
+        mTabData = new LinearLayout(this);
+        mTabData.setOrientation(LinearLayout.VERTICAL);
+        mTabSystem = new LinearLayout(this);
+        mTabSystem.setOrientation(LinearLayout.VERTICAL);
+        root.addView(mTabControls);
+        root.addView(mTabApps);
+        root.addView(mTabData);
+        root.addView(mTabSystem);
 
         // Status card
         LinearLayout statusCard = makeCard();
@@ -136,7 +181,7 @@ public final class MainActivity extends Activity {
         bLp2.setMargins(dp(4), 0, 0, 0);
         btnRow.addView(writeBtn, bLp2);
         statusCard.addView(btnRow);
-        root.addView(statusCard);
+        mTabControls.addView(statusCard);
 
         // Shared 100 GB Data Quota card (WE826-T2 two-way sync)
         LinearLayout quotaCard = makeCard();
@@ -212,7 +257,7 @@ public final class MainActivity extends Activity {
         qTip.setAlpha(0.65f);
         qTip.setPadding(0, dp(2), 0, 0);
         quotaCard.addView(qTip);
-        root.addView(quotaCard);
+        mTabData.addView(quotaCard);
 
         // Protected App Lock card
         LinearLayout lockCard = makeCard();
@@ -237,7 +282,7 @@ public final class MainActivity extends Activity {
         lockTip.setAlpha(0.65f);
         lockTip.setPadding(0, dp(2), 0, 0);
         lockCard.addView(lockTip);
-        root.addView(lockCard);
+        mTabApps.addView(lockCard);
 
         // Per-App Auto Zoom-Out card
         LinearLayout zoomCard = makeCard();
@@ -258,7 +303,7 @@ public final class MainActivity extends Activity {
         zoomTip.setAlpha(0.65f);
         zoomTip.setPadding(0, dp(2), 0, 0);
         zoomCard.addView(zoomTip);
-        root.addView(zoomCard);
+        mTabApps.addView(zoomCard);
 
         // Multi-key long-press bindings card
         LinearLayout bindCard = makeCard();
@@ -291,7 +336,7 @@ public final class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar s) {}
         });
         bindCard.addView(sbHold);
-        root.addView(bindCard);
+        mTabControls.addView(bindCard);
 
         // Speed Dial card
         LinearLayout sdCard = makeCard();
@@ -321,7 +366,7 @@ public final class MainActivity extends Activity {
         sdCard.addView(mSpeedDialContainer);
 
         sdCard.addView(makeButton("+ Assign digit (0–9)", v -> showSpeedDialDigitPicker()));
-        root.addView(sdCard);
+        mTabControls.addView(sdCard);
 
         // Corner Swipe -> Assistant card
         LinearLayout cornerCard = makeCard();
@@ -355,7 +400,7 @@ public final class MainActivity extends Activity {
         cornerCard.addView(sbCorner);
         cornerCard.addView(makeButton("Test corner assistant",
                 v -> sendBroadcast(new Intent(Prefs.ACTION_LAUNCH_CORNER_ASSIST))));
-        root.addView(cornerCard);
+        mTabControls.addView(cornerCard);
 
         // Rotation card
         LinearLayout rotCard = makeCard();
@@ -389,7 +434,7 @@ public final class MainActivity extends Activity {
         rotCard.addView(sbTimeout);
         rotCard.addView(makeButton("Preview rotate button",
                 v -> sendBroadcast(new Intent(Prefs.ACTION_PREVIEW_ROTATE))));
-        root.addView(rotCard);
+        mTabControls.addView(rotCard);
 
         // Edge back card
         LinearLayout backCard = makeCard();
@@ -425,9 +470,62 @@ public final class MainActivity extends Activity {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_EDGE_FALLBACK_STRIPS, checked).apply();
             notifyConfigChanged();
         }));
-        root.addView(backCard);
+        mTabControls.addView(backCard);
+
+        // System tab: Quick toggles + Live health dashboard
+        LinearLayout sysToggleCard = makeCard();
+        sysToggleCard.addView(makeSectionTitle("Device Toggles"));
+        mHealthPowerBtn = makeButton("Red Power key: Checking…", v -> {
+            SystemHealthHelper.Snapshot s = SystemHealthHelper.getSnapshot();
+            int next = (s.powerButtonAction == 0) ? 1 : 0;
+            Intent it = new Intent(Prefs.ACTION_SET_POWER_ACTION).setPackage(getPackageName());
+            it.putExtra(Prefs.EXTRA_VALUE_INT, next);
+            sendBroadcast(it);
+            mHandler.postDelayed(this::refreshHealthCard, 700);
+        });
+        sysToggleCard.addView(mHealthPowerBtn);
+
+        mHealthMobBtn = makeButton("Mobile data always on: Checking…", v -> {
+            SystemHealthHelper.Snapshot s = SystemHealthHelper.getSnapshot();
+            int next = (s.mobileDataAlwaysOn == 0) ? 1 : 0;
+            Intent it = new Intent(Prefs.ACTION_SET_MOBILE_ALWAYS_ON).setPackage(getPackageName());
+            it.putExtra(Prefs.EXTRA_VALUE_INT, next);
+            sendBroadcast(it);
+            mHandler.postDelayed(this::refreshHealthCard, 700);
+        });
+        sysToggleCard.addView(mHealthMobBtn);
+
+        TextView sysTip = makeText("Changes persist in system settings and restore cleanly after checking.", 10, false);
+        sysTip.setAlpha(0.65f);
+        sysTip.setPadding(0, dp(2), 0, 0);
+        sysToggleCard.addView(sysTip);
+        mTabSystem.addView(sysToggleCard);
+
+        LinearLayout healthCard = makeCard();
+        healthCard.addView(makeSectionTitle("System Fixes Health"));
+        mHealthStatus = makeText("Tap Check now to read live patch & Doze status.", 11, false);
+        mHealthStatus.setLineSpacing(dp(2), 1.0f);
+        healthCard.addView(mHealthStatus);
+        mHealthMeta = makeText("", 10, false);
+        mHealthMeta.setAlpha(0.7f);
+        mHealthMeta.setPadding(0, dp(4), 0, dp(6));
+        healthCard.addView(mHealthMeta);
+
+        mHealthEtarBtn = makeButton("Whitelist Etar in Doze", v -> {
+            Intent it = new Intent(Prefs.ACTION_DOZE_ALLOW_PKG).setPackage(getPackageName());
+            it.putExtra(Prefs.EXTRA_PACKAGE, "ws.xsoh.etar");
+            sendBroadcast(it);
+            Toast.makeText(this, "Whitelisting Etar…", Toast.LENGTH_SHORT).show();
+            mHandler.postDelayed(this::refreshHealthCard, 900);
+        });
+        mHealthEtarBtn.setVisibility(android.view.View.GONE);
+        healthCard.addView(mHealthEtarBtn);
+
+        healthCard.addView(makeButton("Check now", v -> requestHealthCheck()));
+        mTabSystem.addView(healthCard);
 
         setContentView(scroll);
+        selectTab(0);
         updateLabels();
         refreshLists();
         refreshStatus();
@@ -906,6 +1004,65 @@ public final class MainActivity extends Activity {
             }
         }
         refreshQuotaCard();
+        refreshHealthCard();
+    }
+
+    private void selectTab(int idx) {
+        mActiveTab = idx;
+        mTabControls.setVisibility(idx == 0 ? android.view.View.VISIBLE : android.view.View.GONE);
+        mTabApps.setVisibility(idx == 1 ? android.view.View.VISIBLE : android.view.View.GONE);
+        mTabData.setVisibility(idx == 2 ? android.view.View.VISIBLE : android.view.View.GONE);
+        mTabSystem.setVisibility(idx == 3 ? android.view.View.VISIBLE : android.view.View.GONE);
+        for (int i = 0; i < mTabButtons.length; i++) {
+            mTabButtons[i].setAlpha(i == idx ? 1.0f : 0.55f);
+            mTabButtons[i].setTypeface(null, i == idx ? Typeface.BOLD : Typeface.NORMAL);
+        }
+        if (idx == 3) {
+            requestHealthCheck();
+        }
+    }
+
+    private void requestHealthCheck() {
+        if (!Prefs.daemonConnected) {
+            Toast.makeText(this, "Edge monitor daemon not connected", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        sendBroadcast(new Intent(Prefs.ACTION_HEALTH_QUERY).setPackage(getPackageName()));
+        mHandler.postDelayed(this::refreshHealthCard, 900);
+    }
+
+    private void refreshHealthCard() {
+        if (mHealthStatus == null) return;
+        SystemHealthHelper.Snapshot s = SystemHealthHelper.getSnapshot();
+        if (!s.valid) {
+            mHealthPowerBtn.setText("Red Power key: Tap Check now");
+            mHealthMobBtn.setText("Mobile data always on: Tap Check now");
+            mHealthStatus.setText("Not checked yet. Open System tab or tap Check now.");
+            mHealthMeta.setText("");
+            mHealthEtarBtn.setVisibility(android.view.View.GONE);
+            return;
+        }
+        mHealthPowerBtn.setText("Red Power key: "
+                + (s.powerButtonAction == 0 ? "Direct lock (0)" : (s.powerButtonAction == 1 ? "Home first (1)" : "Default/unset")));
+        mHealthMobBtn.setText("Mobile data always on: "
+                + (s.mobileDataAlwaysOn == 0 ? "Off (0, battery best)" : (s.mobileDataAlwaysOn == 1 ? "On (1)" : "Unset")));
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("bpf_netmaps_fix: ").append(SystemHealthHelper.describeConnectivity(s.connectivitySha)).append('\n');
+        sb.append("services.jar: ").append(SystemHealthHelper.describeServices(s.servicesSha)).append('\n');
+        sb.append("enable_doze: ").append(s.dozeOverlayHidden ? "OK (overlay hidden)" : "MISSING (disabled!)")
+                .append(s.dozeDeepEnabled ? " · Deep ON" : " · Deep OFF").append('\n');
+        sb.append("hide_broken_sensors: ").append(SystemHealthHelper.describeSensors(s.sensorsSha)).append('\n');
+        sb.append("los_dialer_messaging: ").append(SystemHealthHelper.describeAudioPolicy(s.audioPolicySha))
+                .append(s.incall2Rows ? " · 2-row ON" : " · 2-row OFF").append('\n');
+        sb.append("Doze whitelist: microG=").append(s.gmsWhitelisted ? "OK" : "MISSING");
+        if (s.etarInstalled) {
+            sb.append(" · Etar=").append(s.etarWhitelisted ? "OK" : "MISSING");
+        }
+        mHealthStatus.setText(sb.toString());
+        mHealthMeta.setText("Checked " + DataQuotaManager.fmtAgo(s.checkedAtMs));
+        mHealthEtarBtn.setVisibility(s.etarInstalled && !s.etarWhitelisted
+                ? android.view.View.VISIBLE : android.view.View.GONE);
     }
 
     private void refreshQuotaCard() {
