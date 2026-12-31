@@ -4,6 +4,17 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — Wi-Fi MAC Churn Investigation & `wifi_mac_rand` `v1.0` (Static RRO Module)
+- **Full write-up:** [docs/08-wifi-mac-randomization.md](docs/08-wifi-mac-randomization.md)
+- **Confirmed dual root cause (live + stock `nvdata.bin`):**
+  1. Both live `/mnt/vendor/nvdata/APCFG/APRDEB/WIFI` (`2,050` B, rewritten every boot) and the original stock `nvdata.bin` backup have bytes `0x04..0x09` (`aucMacAddress`) all zeros (`01000900000000000000000000000000`). On every boot **and** Wi-Fi off/on toggle, `wlan_drv_gen4m` logs `wlanUpdateNetworkAddress: Using dynamically generated MAC address` and rotates `00:08:22:xx:xx:xx`, causing `DHCPNAK: address in use` and stale `*` leases on the OpenWrt companion router.
+  2. `/vendor/overlay/WifiResOverlay/WifiResOverlay.apk` (`priority=44`) sets `com.android.wifi.resources:bool/config_wifi_connected_mac_randomization_supported=false`, hiding Settings' **Privacy** selector and keeping `mWifiLogProto.isMacRandomizationOn=false` even though 4/5 saved networks already store `MacRandomizationSetting=3`.
+- **Verified driver support & why fabricated overlays aren't enough:**
+  - `iw phy phy0 info` advertises scan/sched-scan MAC randomization, and `ip link set dev wlan0 address <rand_mac>` succeeded cleanly in `wlan_drv_gen4m` (`wlanSetMacAddress: [wlan0] Set connect random macaddr to ...`).
+  - `cmd overlay fabricate` (`com.android.shell:EnableWifiConnectedMacRand`) worked live (`lookup` → `true`) but was **purged on reboot** (`lookup` reverted to `false`).
+- **Added `apps/wifi_mac_rand_overlay/`, `magisk_modules/wifi_mac_rand/` (`v1.0`), and `.github/workflows/build-wifi-mac-rand.yml`:**
+  - Pure XML static product RRO APK (`com.qin.wifi.macrand.overlay`, `priority=200`, `targetName="WifiCustomization"`, `targetPackage="com.android.wifi.resources"`) overriding `bool/config_wifi_connected_mac_randomization_supported` to `true`, loaded natively at boot with zero shell-script timing race and zero edits to MediaTek NVRAM.
+
 ## 2026-12-31 — F22 Toolkit `v2.6` (Trim System Fixes Health to Real Patches)
 - Removed **microG Doze** and **Etar Doze** rows plus the **Whitelist Etar in Doze** button from **System Fixes Health** so the card lists only actual Magisk/framework patches (users can toggle app battery usage to **Unrestricted** directly in Android Settings).
 - Bumped `AndroidManifest.xml` (`versionCode=16`, `versionName=2.6`) and `magisk_modules/qin_gestures/module.prop` (`v2.6`, `versionCode=260`).

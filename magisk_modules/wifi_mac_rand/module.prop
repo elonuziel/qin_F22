@@ -1,0 +1,6 @@
+id=wifi_mac_rand
+name=Qin F22 Enable Wi-Fi MAC Randomization
+version=v1.0
+versionCode=100
+author=local
+description=For Qin F22 Pro (DumberOS 21 / Android 14): static product overlay on com.android.wifi.resources (priority 200) setting config_wifi_connected_mac_randomization_supported=true to restore per-network Privacy MAC selection and avoid MediaTek wlan_drv_gen4m rotating 00:08:22:xx:xx:xx addresses caused by factory-zeroed NVRAM WIFI MAC.

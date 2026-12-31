@@ -1,0 +1,84 @@
+# 08 — Wi-Fi MAC Churn & Connected MAC Randomization (`wifi_mac_rand` `v1.0`)
+
+Investigated on **2026-12-31** on the **DUOQIN F22 Pro** (`mt6768` / `mt6769`, DumberOS 21 / Android 14 GSI `21.0-20261215-UNOFFICIAL-vanilla31`, kernel `4.19.191`, vendor `wlan_drv_gen4m`, firmware `t-neptune-mp-soc1_0e1-2015-TALBOT_SOC1_0_E1_ASIC-20220428180500`) paired with an OpenWrt `25.12.7` companion router.
+
+---
+
+## Symptoms
+
+- The phone repeatedly appeared on the OpenWrt router under **different** non-locally-administered MAC addresses sharing OUI `00:08:22` (e.g. `00:08:22:xx:xx:fc`, `00:08:22:xx:xx:00`).
+- Each reboot or Wi-Fi off/on cycle caused the phone to request its previous IPv4 lease from `dnsmasq`, receive `DHCPNAK: address in use` (still held by the prior MAC's 12-hour lease), receive a new IPv4 address, and leave stale unlabeled (`*`) leases on the router.
+- Android Wi-Fi Settings showed only a read-only **Device MAC address** with **no Privacy / MAC-type selector**, even though `addr_assign_type` reported `0` (permanent) on initial boot.
+
+---
+
+## Root Causes (Both Confirmed Live)
+
+### 1. Factory-zeroed MediaTek Wi-Fi NVRAM MAC (`APCFG/APRDEB/WIFI`)
+- On the live device **and** in the original **stock** `nvdata.bin` backup (`_local_cloud_backup/mtk_backup/stock_backup/nvdata.bin`), MediaTek's NVRAM Wi-Fi file `/mnt/vendor/nvdata/APCFG/APRDEB/WIFI` (`2,050` bytes, `LID 55`) has bytes `0x04..0x09` (`aucMacAddress`) set to **all zeros**:
+  ```text
+  00000000: 0100 0900 0000 0000 0000 0000 0000 0000
+  ```
+- Every time Wi-Fi initializes (both on **reboot** and on a **Wi-Fi off/on toggle**), `wlan_drv_gen4m` logs:
+  ```text
+  glLoadNvram:(INIT INFO) NVRAM Version = [00000001,00000009], 5G = [1,1]
+  wlanUpdateNetworkAddress:(INIT INFO) Using dynamically generated MAC address
+  wlanOnPreNetRegister:(INIT INFO) MAC address: 00:08:**:**:**:00
+  ```
+- This is a **factory DUOQIN F22 Pro firmware trait**, not caused by flashing DumberOS. `/mnt/vendor/nvdata/APCFG/APRDEB/WIFI` is also rewritten on every boot (`nvram_daemon`).
+
+### 2. Vendor overlay disables Android connected MAC randomization
+- `com.android.wifi.resources.overlay` (`/vendor/overlay/WifiResOverlay/WifiResOverlay.apk`, priority `44`) overrides:
+  - `com.android.wifi.resources:bool/config_wifi_connected_mac_randomization_supported` = **`false`**
+  - `com.android.wifi.resources:bool/config_wifi_p2p_mac_randomization_supported` = `true`
+- Because `config_wifi_connected_mac_randomization_supported` is `false`:
+  - Settings hides the **Privacy** dropdown (`Use randomized MAC` vs `Use device MAC`).
+  - `WifiService` reports `mWifiLogProto.isMacRandomizationOn=false` even though 4 of 5 saved networks in `WifiConfigStore.xml` already store `MacRandomizationSetting = 3` (`RANDOMIZATION_AUTO`).
+- **Driver capability verified:** `iw phy phy0 info` advertises scan and sched-scan MAC randomization, and changing `wlan0`'s MAC via `ip link set dev wlan0 address <rand_mac>` succeeded cleanly in `wlan_drv_gen4m`:
+  ```text
+  wlanSetMacAddress:(INIT INFO) [wlan0] Set connect random macaddr to xx:xx:**:**:**:xx.
+  ```
+
+### Why `cmd overlay fabricate` alone is not sufficient
+- Testing `cmd overlay fabricate --target com.android.wifi.resources --target-name WifiCustomization --name EnableWifiConnectedMacRand com.android.wifi.resources:bool/config_wifi_connected_mac_randomization_supported 0x12 0x1` succeeded live (`cmd overlay lookup` returned `true`).
+- However, after a reboot, Android 14 **purged** `com.android.shell:EnableWifiConnectedMacRand` from `cmd overlay list com.android.wifi.resources`, and `lookup` reverted to **`false`**.
+- Re-creating it late in `service.sh` (like `los_dialer_messaging`'s `incall_2rows`) risks running *after* `WifiService` has already cached resource booleans at boot.
+
+---
+
+## Solution: `magisk_modules/wifi_mac_rand/` (`v1.0`)
+
+A minimal, zero-code **static** Runtime Resource Overlay APK (`com.qin.wifi.macrand.overlay`, built from XML source by `.github/workflows/build-wifi-mac-rand.yml`) placed at:
+
+```text
+/system/product/overlay/WifiMacRandOverlay.apk
+```
+
+- Partition order on this device (low → high): `system, vendor, odm, oem, product, system_ext`.
+- `vendor/overlay/WifiResOverlay/WifiResOverlay.apk` is `vendor` (priority `44`); `me.phh.treble.overlay.wifi` is `product` (priority `75`, does not override `config_wifi_connected_mac_randomization_supported`).
+- Our overlay is `product`, `android:isStatic="true"`, `android:priority="200"`, `u:object_r:system_file:s0`, targeting `com.android.wifi.resources` / `WifiCustomization`, overriding only:
+  ```xml
+  <bool name="config_wifi_connected_mac_randomization_supported">true</bool>
+  ```
+- **Why not edit MediaTek NVRAM?** Avoiding writes to `/mnt/vendor/nvdata/APCFG/APRDEB/WIFI` keeps calibration/NVRAM untouched, survives ROM/vendor updates cleanly via Magisk, gives every Wi-Fi network its own stable locally-administered MAC, and matches the standard Android 14 privacy model.
+
+> **Important per-network note:** After installing and rebooting, open the saved network's **Network details → Privacy** in Wi-Fi Settings and make sure any network currently set to *Use device MAC* (`MacRandomizationSetting = 0`) is switched to **Use randomized MAC** (persistent per-network). Networks already set to `3` (`RANDOMIZATION_AUTO`) will use randomized MACs automatically.
+
+---
+
+## Verification & Rollback
+
+```sh
+# 1. Confirm overlay is loaded and static (higher priority than vendor WifiResOverlay)
+cmd overlay list com.android.wifi.resources
+cmd overlay dump com.qin.wifi.macrand.overlay
+cmd overlay lookup com.android.wifi.resources com.android.wifi.resources:bool/config_wifi_connected_mac_randomization_supported
+# Expected: true
+
+# 2. Confirm Wi-Fi uses a locally-administered (2nd hex nibble in 2/6/A/E) MAC and keeps it across Wi-Fi toggle + reboot
+cmd wifi status
+ip link show wlan0
+```
+
+- **Rollback:** Disable or remove `Qin F22 Enable Wi-Fi MAC Randomization` in Magisk Manager and reboot (`uninstall.sh` clears `/data/resource-cache/*WifiMacRandOverlay*`).
+- **Companion router note:** Only add a static DHCP reservation on OpenWrt *after* confirming the phone keeps the same locally-administered MAC across both a Wi-Fi toggle and a reboot.

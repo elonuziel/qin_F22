@@ -17,15 +17,18 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   ├── build-enable-doze.yml          # Packages enable_doze Magisk zip on GH Actions
 │   ├── build-hide-broken-sensors.yml  # Validates & packages hide_broken_sensors Magisk zip on GH Actions
 │   ├── build-power-lock-in-call.yml   # Validates & packages power_lock_in_call Magisk zip on GH Actions
+│   ├── build-wifi-mac-rand.yml        # Builds WifiMacRandOverlay.apk + Magisk zip on GH Actions
 │   └── build-dialer-module.yml        # Verifies, patches & zips los_dialer_messaging on GH Actions
 ├── apps/
-│   └── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
+│   ├── qin_gestures/                  # Pure Java Android 14 app + root InputMonitor spy daemon
+│   └── wifi_mac_rand_overlay/         # Pure XML static RRO APK enabling connected Wi-Fi MAC randomization
 ├── magisk_modules/
 │   ├── bpf_netmaps_fix/               # Magisk in-place APEX patcher for BpfNetMaps + NetworkStats (v2.0)
 │   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.8)
 │   ├── enable_doze/                   # Magisk whiteout + mobile_data_always_on=0 + BPF Doze/Data Saver allowlist (v1.3)
 │   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
 │   ├── power_lock_in_call/            # Magisk in-place services.jar patcher so Power always locks during calls (v1.0)
+│   ├── wifi_mac_rand/                 # Static product RRO APK enabling connected Wi-Fi MAC randomization (v1.0)
 │   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
 ├── scripts/
 │   ├── patch_audiopolicy.py           # SHA-256-verified 3-byte patcher for libaudiopolicymanagerdefault.so
@@ -50,6 +53,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   ├── 05-hide-broken-sensors.md
 │   ├── 06-bpf-netmaps-stats-bug.md    # BpfNetMaps EINVAL (22) root cause + Step A/B resolution log
 │   ├── 07-rom-update-checklist.md     # Checklist for verifying modules after a new ROM/GSI update
+│   ├── 08-wifi-mac-randomization.md   # Factory-zeroed NVRAM MAC + WifiResOverlay fix (wifi_mac_rand v1.0)
 │   └── backup-manifest.md             # Exact inventory & SHA-256 checksums for cloud backup
 └── _local_cloud_backup/               # (gitignored) Private/large backups ready for cloud storage
 ```
@@ -134,7 +138,13 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - `enable_doze/service.sh` automatically skips `bpf_doze_allow` when `bpf_netmaps_fix` `v1.0`/`v2.0` is active (kept only as fallback).
 - **Rollback:** `touch /data/adb/bpf_netmaps_fix.disable` + reboot.
 
-### 7. Flashing & Local Backups
+### 7. Wi-Fi MAC Churn & Connected MAC Randomization (`wifi_mac_rand` `v1.0`)
+- **Full write-up:** [docs/08-wifi-mac-randomization.md](docs/08-wifi-mac-randomization.md)
+- **Source & Module:** `apps/wifi_mac_rand_overlay/` + `magisk_modules/wifi_mac_rand/`
+- **Root causes:** Stock `nvdata.bin` ships with zeroed `APCFG/APRDEB/WIFI` MAC bytes (`0x04..0x09`), so `wlan_drv_gen4m` rotates `00:08:22:xx:xx:xx` on every boot and Wi-Fi toggle (`DHCPNAK: address in use` on OpenWrt), while `/vendor/overlay/WifiResOverlay/WifiResOverlay.apk` sets `config_wifi_connected_mac_randomization_supported=false` and hides the Wi-Fi Privacy selector even though `wlanSetMacAddress` works natively.
+- **Solution:** Static product RRO APK (`com.qin.wifi.macrand.overlay`, priority `200`, built by [`build-wifi-mac-rand.yml`](.github/workflows/build-wifi-mac-rand.yml)) overriding `bool/config_wifi_connected_mac_randomization_supported` to `true`.
+
+### 8. Flashing & Local Backups
 - **Guide:** [docs/04-flashing-and-backups.md](docs/04-flashing-and-backups.md)
 - Explains what belongs in `_local_cloud_backup/` (your full MTK stock dump, ROMs, personal app-data backups, signing key, old zips).
 
