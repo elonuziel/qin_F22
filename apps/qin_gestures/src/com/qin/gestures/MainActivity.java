@@ -1336,7 +1336,7 @@ public final class MainActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(name);
         tv.setTextSize(10.5f);
-        tv.setTextColor(mT.text);
+        tv.setTextColor(mT.textPrimary);
         left.addView(tv);
 
         TextView badge = makeBadge(badgeText, fg, bg);
