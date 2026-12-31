@@ -7,6 +7,10 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 ## 2026-12-31 — F22 Toolkit `v2.6` (Trim System Fixes Health to Real Patches)
 - Removed **microG Doze** and **Etar Doze** rows plus the **Whitelist Etar in Doze** button from **System Fixes Health** so the card lists only actual Magisk/framework patches (users can toggle app battery usage to **Unrestricted** directly in Android Settings).
 - Bumped `AndroidManifest.xml` (`versionCode=16`, `versionName=2.6`) and `magisk_modules/qin_gestures/module.prop` (`v2.6`, `versionCode=260`).
+- **Verified (CI run `52888275537` in `28 s`):**
+  - `QinGestures-v2.6.apk` (`99,048` B, SHA-256 `20780a13fcf80293ff6fa31838e224f82daf2e93f6244f6cec184ea2b05a1f5b`)
+  - `qin_f22_gestures_rotate_edgeback_v2.6.zip` (`98,147` B, SHA-256 `9c8e27aa2f1a649559aa2814b869d3169da74e7208c448835e49f1f69044b6ce`) — archived to `_local_cloud_backup/releases/`.
+  - Installed live (`adb install -r`: `Success`, persisted APK & LF-clean `module.prop` to `/data/adb/modules/qin_gestures/`; `QinGesturesService` stayed enabled).
 
 ## 2026-12-31 — F22 Toolkit `v2.5` (RTL Speed Dial BiDi Fix & Dialog Input Polish)
 - Fixed mixed Hebrew/phone-number BiDi scrambling on Speed Dial row buttons using Unicode isolates (`\u2068...\u2069` for name, `\u2066...\u2069` for number) + `TEXT_DIRECTION_LTR`.
