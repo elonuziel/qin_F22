@@ -14,6 +14,12 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
   - `cmd overlay fabricate` (`com.android.shell:EnableWifiConnectedMacRand`) worked live (`lookup` → `true`) but was **purged on reboot** (`lookup` reverted to `false`).
 - **Added `apps/wifi_mac_rand_overlay/`, `magisk_modules/wifi_mac_rand/` (`v1.0`), and `.github/workflows/build-wifi-mac-rand.yml`:**
   - Pure XML static product RRO APK (`com.qin.wifi.macrand.overlay`, `priority=200`, `targetName="WifiCustomization"`, `targetPackage="com.android.wifi.resources"`) overriding `bool/config_wifi_connected_mac_randomization_supported` to `true`, loaded natively at boot with zero shell-script timing race and zero edits to MediaTek NVRAM.
+- **Verified live (CI run `52969463426` in `20 s`):**
+  - `WifiMacRandOverlay-v1.0.apk` (`8,538` B, SHA-256 `cc3905ddf8e2530c9fcde29dcbfdc4c7cf9c68f46427d4704aad6fa0d3d81933`)
+  - `qin_f22_wifi_mac_rand_v1.0.zip` (`7,500` B, SHA-256 `6471ddbf36be8166bfdb001e96b30ee27759f622a36d923f0bfb17e4bff3c6d8`) — archived to `_local_cloud_backup/releases/`.
+  - Installed via `magisk --install-module`, disabled temporary `com.android.shell:EnableWifiConnectedMacRand`, and rebooted.
+  - Post-reboot: `cmd overlay dump com.qin.wifi.macrand.overlay` shows `STATE_ENABLED`, `mIsMutable=false`, `mPriority=77`, `u:object_r:system_file:s0`; `cmd overlay lookup ...config_wifi_connected_mac_randomization_supported` → `true`; `dumpsys wifi` flipped from `numSavedNetworksWithMacRandomization=0` / `isMacRandomizationOn=false` to **`numSavedNetworksWithMacRandomization=4` / `isMacRandomizationOn=true`**.
+  - Remaining per-network step: switch the saved home Wi-Fi network (Net ID `0`, still `MacRandomizationSetting=0`) to **Use randomized MAC** in **Settings → Network & internet → Internet → Network details → Privacy**, then confirm stability across a Wi-Fi toggle and reboot before adding a DHCP reservation on OpenWrt.
 
 ## 2026-12-31 — F22 Toolkit `v2.6` (Trim System Fixes Health to Real Patches)
 - Removed **microG Doze** and **Etar Doze** rows plus the **Whitelist Etar in Doze** button from **System Fixes Health** so the card lists only actual Magisk/framework patches (users can toggle app battery usage to **Unrestricted** directly in Android Settings).

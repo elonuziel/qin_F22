@@ -66,6 +66,21 @@ A minimal, zero-code **static** Runtime Resource Overlay APK (`com.qin.wifi.macr
 
 ---
 
+## Build & Live Verification (2026-12-31)
+
+- **CI run:** `52969463426` (`build-wifi-mac-rand.yml`, green in `20 s`).
+- **Artifacts** (archived to `_local_cloud_backup/releases/`):
+  - `WifiMacRandOverlay-v1.0.apk`: `8,538` B, SHA-256 `cc3905ddf8e2530c9fcde29dcbfdc4c7cf9c68f46427d4704aad6fa0d3d81933`
+  - `qin_f22_wifi_mac_rand_v1.0.zip`: `7,500` B, SHA-256 `6471ddbf36be8166bfdb001e96b30ee27759f622a36d923f0bfb17e4bff3c6d8`
+- **Live post-reboot check:**
+  - `cmd overlay list com.android.wifi.resources`: `[x] com.qin.wifi.macrand.overlay` listed after `com.android.wifi.resources.overlay` and `me.phh.treble.overlay.wifi` (temporary `com.android.shell:EnableWifiConnectedMacRand` disabled and gone).
+  - `cmd overlay dump com.qin.wifi.macrand.overlay`: `STATE_ENABLED`, `mIsMutable=false`, `mPriority=77`, `u:object_r:system_file:s0 /system/product/overlay/WifiMacRandOverlay.apk`.
+  - `cmd overlay lookup com.android.wifi.resources com.android.wifi.resources:bool/config_wifi_connected_mac_randomization_supported`: **`true`**.
+  - `dumpsys wifi`: flipped from `numSavedNetworksWithMacRandomization=0` / `isMacRandomizationOn=false` to **`numSavedNetworksWithMacRandomization=4` / `isMacRandomizationOn=true`**.
+  - Remaining user step: unlock phone, open the home network (Net ID `0`, still `MacRandomizationSetting=0`) → **Privacy → Use randomized MAC**, and verify the locally-administered MAC persists across a Wi-Fi toggle and reboot before adding a DHCP reservation on OpenWrt.
+
+---
+
 ## Verification & Rollback
 
 ```sh
