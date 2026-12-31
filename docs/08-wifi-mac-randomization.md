@@ -77,7 +77,7 @@ A minimal, zero-code **static** Runtime Resource Overlay APK (`com.qin.wifi.macr
   - `cmd overlay dump com.qin.wifi.macrand.overlay`: `STATE_ENABLED`, `mIsMutable=false`, `mPriority=77`, `u:object_r:system_file:s0 /system/product/overlay/WifiMacRandOverlay.apk`.
   - `cmd overlay lookup com.android.wifi.resources com.android.wifi.resources:bool/config_wifi_connected_mac_randomization_supported`: **`true`**.
   - `dumpsys wifi`: flipped from `numSavedNetworksWithMacRandomization=0` / `isMacRandomizationOn=false` to **`numSavedNetworksWithMacRandomization=4` / `isMacRandomizationOn=true`**.
-  - Remaining user step: unlock phone, open the home network (Net ID `0`, still `MacRandomizationSetting=0`) → **Privacy → Use randomized MAC**, and verify the locally-administered MAC persists across a Wi-Fi toggle and reboot before adding a DHCP reservation on OpenWrt.
+  - **UI catch & final persistence test (passed):** Settings showed *Use randomised MAC (default)* as checked even though Net ID `0` still stored `MacRandomizationSetting=0`. Toggling **Privacy** to *Use device MAC* and back rewrote `MacRandomizationSetting=3` (`RANDOMIZATION_AUTO`), making all **5/5** saved networks use persistent per-network randomized MACs. Verified identical locally-administered MAC, identical IPv4, hostname `DumberOS`, and **zero `DHCPNAK`s** on OpenWrt across **both a Wi-Fi off/on toggle and a full cold reboot**.
 
 ---
 
