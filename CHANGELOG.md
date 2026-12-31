@@ -4,6 +4,11 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — F22 Toolkit `v2.5` (RTL Speed Dial BiDi Fix & Dialog Input Polish)
+- Fixed mixed Hebrew/phone-number BiDi scrambling on Speed Dial row buttons using Unicode isolates (`\u2068...\u2069` for name, `\u2066...\u2069` for number) + `TEXT_DIRECTION_LTR`.
+- Added styled compact `makeEditText()` (`12sp`, rounded `surfaceAlt` + border) for **WE826 Router Settings** and **Phone Number** dialogs so URLs and hints no longer clip horizontally at `1.28×` font scale.
+- Bumped `AndroidManifest.xml` (`versionCode=15`, `versionName=2.5`) and `magisk_modules/qin_gestures/module.prop` (`v2.5`, `versionCode=250`).
+
 ## 2026-12-31 — F22 Toolkit `v2.4` (Modules Badge Wrap Fix + Health Refresh Timing)
 - Fixed `Manage modules` pill badges (`Magisk` / `Optional` / `No root`) wrapping vertically next to long titles by moving the single-line pill inline before the subtitle.
 - Added `"Checking live patches & Doze…"` placeholder and a second `2.2 s` refresh in `requestHealthCheck()` so the **System** tab populates automatically without tapping **Check now** again.

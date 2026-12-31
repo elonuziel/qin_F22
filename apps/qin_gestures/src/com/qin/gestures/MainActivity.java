@@ -147,7 +147,7 @@ public final class MainActivity extends Activity {
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = makeText("F22 Toolkit", 18, true);
         nameRow.addView(title);
-        TextView verBadge = makeBadge("v2.4", mT.accent, mT.accentSoft);
+        TextView verBadge = makeBadge("v2.5", mT.accent, mT.accentSoft);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vlp.setMargins(dp(6), 0, 0, 0);
@@ -835,8 +835,10 @@ public final class MainActivity extends Activity {
             mSpeedDialContainer.addView(empty);
         } else {
             for (Prefs.SpeedDialEntry e : sds.values()) {
-                Button row = makeButton(e.digit + " → " + e.name + (e.name.equals(e.number) ? "" : " (" + e.number + ")"),
-                        v -> showSpeedDialActionPicker(e.digit, e));
+                String label = e.digit + " \u2192 \u2068" + e.name + "\u2069"
+                        + (e.name.equals(e.number) ? "" : " (\u2066" + e.number + "\u2069)");
+                Button row = makeButton(label, v -> showSpeedDialActionPicker(e.digit, e));
+                row.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
                 mSpeedDialContainer.addView(row);
             }
         }
@@ -1011,15 +1013,13 @@ public final class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(18), dp(10), dp(18), 0);
 
-        EditText etNum = new EditText(this);
-        etNum.setHint("Phone number");
-        etNum.setInputType(InputType.TYPE_CLASS_PHONE);
-        etNum.setText(curNum);
+        EditText etNum = makeEditText("Phone number", curNum, InputType.TYPE_CLASS_PHONE);
         box.addView(etNum);
 
-        EditText etName = new EditText(this);
-        etName.setHint("Label (optional)");
-        etName.setText(curName);
+        TextView nameLbl = makeText("Label (optional)", 10.5f, true);
+        nameLbl.setPadding(0, dp(8), 0, dp(3));
+        box.addView(nameLbl);
+        EditText etName = makeEditText("Optional label", curName, InputType.TYPE_CLASS_TEXT);
         box.addView(etName);
 
         new AlertDialog.Builder(this)
@@ -1393,21 +1393,19 @@ public final class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(10), dp(16), 0);
 
-        box.addView(makeText("Router endpoint URL", 11, true));
-        EditText urlEt = new EditText(this);
-        urlEt.setText(Prefs.getQuotaRouterUrl(this));
-        urlEt.setSingleLine(true);
-        urlEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(makeText("Router endpoint URL", 10.5f, true));
+        EditText urlEt = makeEditText("http://192.168.1.1/cgi-bin/sim-quota",
+                Prefs.getQuotaRouterUrl(this),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        addTopMargin(urlEt, 3);
         box.addView(urlEt);
 
-        TextView tokLbl = makeText("Optional token (/etc/sim_quota.token)", 11, true);
-        tokLbl.setPadding(0, dp(8), 0, 0);
+        TextView tokLbl = makeText("Optional token (/etc/sim_quota.token)", 10.5f, true);
+        tokLbl.setPadding(0, dp(10), 0, dp(3));
         box.addView(tokLbl);
-        EditText tokEt = new EditText(this);
-        tokEt.setHint("Leave blank if token file not set");
-        tokEt.setText(Prefs.getQuotaToken(this));
-        tokEt.setSingleLine(true);
-        tokEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText tokEt = makeEditText("Leave blank if not set",
+                Prefs.getQuotaToken(this),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         box.addView(tokEt);
 
         new AlertDialog.Builder(this)
@@ -1530,6 +1528,20 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, dp(topDp), 0, 0);
         v.setLayoutParams(lp);
+    }
+
+    private EditText makeEditText(String hint, String value, int inputType) {
+        EditText et = new EditText(this);
+        et.setHint(hint);
+        et.setText(value);
+        et.setTextSize(12);
+        et.setTextColor(mT.textPrimary);
+        et.setHintTextColor(mT.textSecondary);
+        et.setSingleLine(true);
+        et.setInputType(inputType);
+        et.setBackground(mT.rounded(mT.surfaceAlt, 8, mT.border, 1f));
+        et.setPadding(dp(10), dp(8), dp(10), dp(8));
+        return et;
     }
 
     private TextView makeMagiskNote(String text) {
