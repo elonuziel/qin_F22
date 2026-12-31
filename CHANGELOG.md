@@ -9,6 +9,10 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 - Added compact per-module **ON/OFF `Switch` toggles** in **System Fixes Health** for all 6 managed Magisk modules (`bpf_netmaps_fix`, `power_lock_in_call`, `enable_doze`, `hide_broken_sensors`, `los_dialer_messaging`, `wifi_mac_rand`) via new allowlisted `SET_MAGISK_MODULE <id> <0|1>` daemon command (creates/removes `/data/adb/modules/<id>/disable` and shows a *"Reboot to apply module changes"* notice).
 - Fixed stale header version badge (`v2.5` → `v2.7`).
 - Bumped `AndroidManifest.xml` (`versionCode=17`, `versionName=2.7`) and `magisk_modules/qin_gestures/module.prop` (`v2.7`, `versionCode=270`).
+- **Verified (CI run `52970951368` in `32 s`):**
+  - `QinGestures-v2.7.apk` (`103,144` B, SHA-256 `0cceaabb7fed9101f13a51a90d40b1e784bc7352180c0bf23672080d315de6b5`)
+  - `qin_f22_gestures_rotate_edgeback_v2.7.zip` (`100,516` B, SHA-256 `e87dd4a81f1aa6deeded0d11b169a1e5ed6810c085ca5ff026985c44ad5eb871`) — archived to `_local_cloud_backup/releases/`.
+  - Installed live (`adb install -r`: `Success`, `versionCode=17`, `versionName=2.7`; persisted APK & LF-clean `module.prop` to `/data/adb/modules/qin_gestures/`).
 
 ## 2026-12-31 — Wi-Fi MAC Churn Investigation & `wifi_mac_rand` `v1.0` (Static RRO Module)
 - **Full write-up:** [docs/08-wifi-mac-randomization.md](docs/08-wifi-mac-randomization.md)
