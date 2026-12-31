@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private static final int REQ_PICK_BINDING_CONTACT = 102;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private UiTheme mT;
     private TextView mStatusService;
     private TextView mStatusWrite;
     private TextView mStatusDaemon;
@@ -82,10 +83,11 @@ public final class MainActivity extends Activity {
     private Button[] mTabButtons;
     private int mActiveTab = 0;
 
-    private TextView mHealthStatus;
+    private LinearLayout mHealthRows;
     private TextView mHealthMeta;
-    private Button mHealthPowerBtn;
-    private Button mHealthMobBtn;
+    private Switch mHealthPowerSwitch;
+    private Switch mHealthMobSwitch;
+    private boolean mSuppressToggleCb = false;
     private Button mHealthEtarBtn;
 
     private LinearLayout mBindingsContainer;
@@ -121,15 +123,17 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        mD = getResources().getDisplayMetrics().density;
+        mT = new UiTheme(this);
+        mD = mT.d;
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setFitsSystemWindows(true);
+        scroll.setBackgroundColor(mT.bg);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(14), dp(14), dp(28));
+        root.setPadding(dp(12), dp(12), dp(12), dp(28));
         scroll.addView(root);
 
         LinearLayout headerRow = new LinearLayout(this);
@@ -137,49 +141,66 @@ public final class MainActivity extends Activity {
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        TextView title = makeText("F22 Toolkit", 19, true);
-        title.setPadding(0, 0, 0, dp(2));
-        titleCol.addView(title);
-        TextView sub = makeText("v2.2 · Plug-and-play modules", 11, false);
-        sub.setAlpha(0.75f);
+
+        LinearLayout nameRow = new LinearLayout(this);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = makeText("F22 Toolkit", 18, true);
+        nameRow.addView(title);
+        TextView verBadge = makeBadge("v2.3", mT.accent, mT.accentSoft);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vlp.setMargins(dp(6), 0, 0, 0);
+        nameRow.addView(verBadge, vlp);
+        titleCol.addView(nameRow);
+
+        TextView sub = makeMuted("Plug-and-play DumberOS controls", 10);
+        sub.setPadding(0, dp(1), 0, 0);
         titleCol.addView(sub);
         headerRow.addView(titleCol, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button modBtn = makeButton("Modules", v -> showModulesDialog());
-        modBtn.setTextSize(11);
+
+        Button modBtn = makeTonalButton("Modules", v -> showModulesDialog());
+        modBtn.setTextSize(10.5f);
+        modBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
         headerRow.addView(modBtn);
-        headerRow.setPadding(0, 0, 0, dp(8));
+        headerRow.setPadding(dp(2), 0, dp(2), dp(10));
         root.addView(headerRow);
 
-        // 4-tab bar (tabs auto-hide when no modules in them are enabled)
+        // Segmented pill tab bar (tabs auto-hide when no modules in them are enabled)
         mTabBar = new LinearLayout(this);
         mTabBar.setOrientation(LinearLayout.HORIZONTAL);
-        mTabBar.setPadding(0, 0, 0, dp(10));
+        mTabBar.setPadding(dp(3), dp(3), dp(3), dp(3));
+        mTabBar.setBackground(mT.rounded(mT.surfaceAlt, 12, mT.border, 1f));
+        LinearLayout.LayoutParams tabBarLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabBarLp.setMargins(0, 0, 0, dp(10));
         String[] tabNames = {"Controls", "Apps", "Data", "System"};
         mTabButtons = new Button[tabNames.length];
         for (int i = 0; i < tabNames.length; i++) {
             final int idx = i;
-            Button tb = makeButton(tabNames[i], v -> selectTab(idx));
-            tb.setTextSize(11);
-            tb.setPadding(dp(2), dp(6), dp(2), dp(6));
+            Button tb = makeFlatButton(tabNames[i], v -> selectTab(idx));
+            tb.setTextSize(10.5f);
+            tb.setSingleLine(true);
+            tb.setPadding(dp(4), dp(7), dp(4), dp(7));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            tlp.setMargins(i == 0 ? 0 : dp(2), 0, i == tabNames.length - 1 ? 0 : dp(2), 0);
             mTabBar.addView(tb, tlp);
             mTabButtons[i] = tb;
         }
-        root.addView(mTabBar);
+        root.addView(mTabBar, tabBarLp);
 
         mEmptyStateCard = makeCard();
         mEmptyStateCard.addView(makeSectionTitle("No modules enabled yet"));
-        TextView emptyTip = makeText(
-                "Everything starts OFF on a fresh install — zero sensors, overlays, or router sync running. Pick only the modules you want.\n\nBasic features work without root. Flash the F22 Toolkit Magisk zip for full root features (marked [Needs Magisk]).",
-                11, false);
-        emptyTip.setAlpha(0.85f);
-        emptyTip.setPadding(0, 0, 0, dp(8));
+        TextView emptyTip = makeMuted(
+                "Everything starts OFF on a fresh install — zero sensors, overlays, or router sync running. Pick only the modules you want.\n\nBasic features work without root. Flash the F22 Toolkit Magisk zip for [Magisk] features.",
+                10.5f);
+        emptyTip.setPadding(0, 0, 0, dp(10));
         mEmptyStateCard.addView(emptyTip);
-        mEmptyStateCard.addView(makeButton("Choose modules…", v -> showModulesDialog()));
-        mEmptyStateCard.addView(makeButton("Apply preset…", v -> showPresetsDialog()));
+        mEmptyStateCard.addView(makePrimaryButton("Choose modules…", v -> showModulesDialog()));
+        Button presetEmptyBtn = makeOutlineButton("Apply preset…", v -> showPresetsDialog());
+        addTopMargin(presetEmptyBtn, 6);
+        mEmptyStateCard.addView(presetEmptyBtn);
         root.addView(mEmptyStateCard);
 
         mTabControls = new LinearLayout(this);
@@ -198,24 +219,26 @@ public final class MainActivity extends Activity {
         // Status card
         LinearLayout statusCard = makeCard();
         statusCard.addView(makeSectionTitle("Status"));
-        mStatusService = makeText("", 12, false);
-        mStatusWrite = makeText("", 12, false);
-        mStatusDaemon = makeText("", 12, false);
-        statusCard.addView(mStatusService);
-        statusCard.addView(mStatusWrite);
-        statusCard.addView(mStatusDaemon);
+        mStatusService = makeBadge("", mT.ok, mT.okSoft);
+        mStatusWrite = makeBadge("", mT.ok, mT.okSoft);
+        mStatusDaemon = makeBadge("", mT.ok, mT.okSoft);
+        statusCard.addView(makeStatusRow("Accessibility service", mStatusService));
+        statusCard.addView(makeDivider());
+        statusCard.addView(makeStatusRow("Modify settings", mStatusWrite));
+        statusCard.addView(makeDivider());
+        statusCard.addView(makeStatusRow("Edge monitor daemon", mStatusDaemon));
         mStatusMagiskNote = makeMagiskNote("Edge monitor not connected. Basic features still work; flash the F22 Toolkit Magisk zip for zero-interference edge-back, corner swipe, auto zoom-out, and System Health.");
         statusCard.addView(mStatusMagiskNote);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setPadding(0, dp(8), 0, 0);
-        Button a11yBtn = makeButton("Accessibility", v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        btnRow.setPadding(0, dp(10), 0, 0);
+        Button a11yBtn = makeOutlineButton("Accessibility", v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         bLp.setMargins(0, 0, dp(4), 0);
         btnRow.addView(a11yBtn, bLp);
 
-        Button writeBtn = makeButton("Write perm", v -> startActivity(new Intent(
+        Button writeBtn = makeOutlineButton("Write perm", v -> startActivity(new Intent(
                 Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName()))));
         LinearLayout.LayoutParams bLp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         bLp2.setMargins(dp(4), 0, 0, 0);
@@ -240,7 +263,7 @@ public final class MainActivity extends Activity {
         android.widget.FrameLayout barTrack = new android.widget.FrameLayout(this);
         GradientDrawable trackBg = new GradientDrawable();
         trackBg.setCornerRadius(dp(4));
-        trackBg.setColor(0x33888888);
+        trackBg.setColor(mT.surfaceAlt);
         barTrack.setBackground(trackBg);
         mQuotaBarFill = new android.view.View(this);
         GradientDrawable fillBg = new GradientDrawable();
@@ -254,16 +277,16 @@ public final class MainActivity extends Activity {
         barLp.setMargins(0, 0, 0, dp(6));
         quotaCard.addView(barTrack, barLp);
 
-        mQuotaDetail = makeText("", 11, false);
+        mQuotaDetail = makeText("", 10.5f, false);
+        mQuotaDetail.setTextColor(mT.textSecondary);
         quotaCard.addView(mQuotaDetail);
-        mQuotaMeta = makeText("", 10, false);
-        mQuotaMeta.setAlpha(0.75f);
-        mQuotaMeta.setPadding(0, dp(2), 0, dp(6));
+        mQuotaMeta = makeMuted("", 9.5f);
+        mQuotaMeta.setPadding(0, dp(2), 0, dp(8));
         quotaCard.addView(mQuotaMeta);
 
         LinearLayout qBtnRow = new LinearLayout(this);
         qBtnRow.setOrientation(LinearLayout.HORIZONTAL);
-        mQuotaSyncBtn = makeButton("Sync now", v -> {
+        mQuotaSyncBtn = makePrimaryButton("Sync now", v -> {
             mQuotaSyncBtn.setEnabled(false);
             mQuotaSyncBtn.setText("Syncing…");
             DataQuotaManager.syncNow(this, true, (ok, msg) -> {
@@ -294,9 +317,8 @@ public final class MainActivity extends Activity {
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 202);
             }
         }));
-        TextView qTip = makeText("Counts only cellular data on this phone (never WE826 Wi-Fi). Add the \"100 GB Data\" Quick Settings tile for one-tap checks.", 10, false);
-        qTip.setAlpha(0.65f);
-        qTip.setPadding(0, dp(2), 0, 0);
+        TextView qTip = makeMuted("Counts only cellular data on this phone (never WE826 Wi-Fi). Add the \"100 GB Data\" Quick Settings tile for one-tap checks.", 9.5f);
+        qTip.setPadding(0, dp(3), 0, 0);
         quotaCard.addView(qTip);
         mTabData.addView(quotaCard);
 
@@ -309,7 +331,7 @@ public final class MainActivity extends Activity {
             notifyConfigChanged();
         }));
         mStatusProtected = makeText("", 11, false);
-        mStatusProtected.setAlpha(0.8f);
+        mStatusProtected.setTextColor(mT.textSecondary);
         mStatusProtected.setPadding(0, dp(2), 0, dp(4));
         lockCard.addView(mStatusProtected);
         lockCard.addView(makeButton("Choose protected apps…", v -> showProtectedAppsPicker()));
@@ -320,9 +342,8 @@ public final class MainActivity extends Activity {
             notifyConfigChanged();
             refreshStatus();
         }));
-        TextView lockTip = makeText("Tip: uncheck \"Protected\" in Launcher3 (keep Hidden if desired) for a single prompt everywhere.", 10, false);
-        lockTip.setAlpha(0.65f);
-        lockTip.setPadding(0, dp(2), 0, 0);
+        TextView lockTip = makeMuted("Tip: uncheck \"Protected\" in Launcher3 (keep Hidden if desired) for a single prompt everywhere.", 9.5f);
+        lockTip.setPadding(0, dp(3), 0, 0);
         lockCard.addView(lockTip);
         mTabApps.addView(lockCard);
 
@@ -338,15 +359,14 @@ public final class MainActivity extends Activity {
             refreshStatus();
         }));
         mStatusAutoZoom = makeText("", 11, false);
-        mStatusAutoZoom.setAlpha(0.8f);
+        mStatusAutoZoom.setTextColor(mT.textSecondary);
         mStatusAutoZoom.setPadding(0, dp(2), 0, dp(4));
         zoomCard.addView(mStatusAutoZoom);
         zoomCard.addView(makeButton("Choose zoomed-out apps…", v -> showAutoZoomAppsPicker()));
         mAutoZoomDpiBtn = makeButton("", v -> showAutoZoomDpiPicker());
         zoomCard.addView(mAutoZoomDpiBtn);
-        TextView zoomTip = makeText("Switches display density cleanly while selected apps are open (keeps font scale 1.28× and restores 320 dpi on exit).", 10, false);
-        zoomTip.setAlpha(0.65f);
-        zoomTip.setPadding(0, dp(2), 0, 0);
+        TextView zoomTip = makeMuted("Switches display density cleanly while selected apps are open (keeps font scale 1.28× and restores 320 dpi on exit).", 9.5f);
+        zoomTip.setPadding(0, dp(3), 0, 0);
         zoomCard.addView(zoomTip);
         mTabApps.addView(zoomCard);
 
@@ -530,44 +550,43 @@ public final class MainActivity extends Activity {
         sysToggleCard.addView(makeSectionTitle("Device Toggles"));
         mSysMagiskNote = makeMagiskNote("Needs Magisk daemon to read/change system fixes and toggles.");
         sysToggleCard.addView(mSysMagiskNote);
-        mHealthPowerBtn = makeButton("Red Power key: Checking…", v -> {
-            SystemHealthHelper.Snapshot s = SystemHealthHelper.getSnapshot();
-            int next = (s.powerButtonAction == 0) ? 1 : 0;
+
+        mHealthPowerSwitch = makeSwitch("Red Power key locks directly", false, (b, checked) -> {
+            if (mSuppressToggleCb) return;
             Intent it = new Intent(Prefs.ACTION_SET_POWER_ACTION).setPackage(getPackageName());
-            it.putExtra(Prefs.EXTRA_VALUE_INT, next);
+            it.putExtra(Prefs.EXTRA_VALUE_INT, checked ? 0 : 1);
             sendBroadcast(it);
             mHandler.postDelayed(this::refreshHealthCard, 700);
         });
-        sysToggleCard.addView(mHealthPowerBtn);
+        sysToggleCard.addView(mHealthPowerSwitch);
+        TextView pwrSub = makeMuted("Off = goes Home first (DumberOS default)", 9.5f);
+        pwrSub.setPadding(0, 0, 0, dp(6));
+        sysToggleCard.addView(pwrSub);
+        sysToggleCard.addView(makeDivider());
 
-        mHealthMobBtn = makeButton("Mobile data always on: Checking…", v -> {
-            SystemHealthHelper.Snapshot s = SystemHealthHelper.getSnapshot();
-            int next = (s.mobileDataAlwaysOn == 0) ? 1 : 0;
+        mHealthMobSwitch = makeSwitch("Mobile data always on", false, (b, checked) -> {
+            if (mSuppressToggleCb) return;
             Intent it = new Intent(Prefs.ACTION_SET_MOBILE_ALWAYS_ON).setPackage(getPackageName());
-            it.putExtra(Prefs.EXTRA_VALUE_INT, next);
+            it.putExtra(Prefs.EXTRA_VALUE_INT, checked ? 1 : 0);
             sendBroadcast(it);
             mHandler.postDelayed(this::refreshHealthCard, 700);
         });
-        sysToggleCard.addView(mHealthMobBtn);
-
-        TextView sysTip = makeText("Changes persist in system settings and restore cleanly after checking.", 10, false);
-        sysTip.setAlpha(0.65f);
-        sysTip.setPadding(0, dp(2), 0, 0);
-        sysToggleCard.addView(sysTip);
+        sysToggleCard.addView(mHealthMobSwitch);
+        TextView mobSub = makeMuted("Keep OFF for best standby battery life", 9.5f);
+        sysToggleCard.addView(mobSub);
         mTabSystem.addView(sysToggleCard);
 
         LinearLayout healthCard = makeCard();
         mCardHealth = healthCard;
         healthCard.addView(makeSectionTitle("System Fixes Health"));
-        mHealthStatus = makeText("Tap Check now to read live patch & Doze status.", 11, false);
-        mHealthStatus.setLineSpacing(dp(2), 1.0f);
-        healthCard.addView(mHealthStatus);
-        mHealthMeta = makeText("", 10, false);
-        mHealthMeta.setAlpha(0.7f);
-        mHealthMeta.setPadding(0, dp(4), 0, dp(6));
+        mHealthRows = new LinearLayout(this);
+        mHealthRows.setOrientation(LinearLayout.VERTICAL);
+        healthCard.addView(mHealthRows);
+        mHealthMeta = makeMuted("", 9.5f);
+        mHealthMeta.setPadding(0, dp(6), 0, dp(8));
         healthCard.addView(mHealthMeta);
 
-        mHealthEtarBtn = makeButton("Whitelist Etar in Doze", v -> {
+        mHealthEtarBtn = makeTonalButton("Whitelist Etar in Doze", v -> {
             Intent it = new Intent(Prefs.ACTION_DOZE_ALLOW_PKG).setPackage(getPackageName());
             it.putExtra(Prefs.EXTRA_PACKAGE, "ws.xsoh.etar");
             sendBroadcast(it);
@@ -575,9 +594,12 @@ public final class MainActivity extends Activity {
             mHandler.postDelayed(this::refreshHealthCard, 900);
         });
         mHealthEtarBtn.setVisibility(android.view.View.GONE);
-        healthCard.addView(mHealthEtarBtn);
+        LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        etLp.setMargins(0, 0, 0, dp(6));
+        healthCard.addView(mHealthEtarBtn, etLp);
 
-        healthCard.addView(makeButton("Check now", v -> requestHealthCheck()));
+        healthCard.addView(makePrimaryButton("Check now", v -> requestHealthCheck()));
         mTabSystem.addView(healthCard);
 
         setContentView(scroll);
@@ -634,21 +656,62 @@ public final class MainActivity extends Activity {
     }
 
     private void showModulesDialog() {
-        final String[] labels = new String[ToolkitModules.ALL.length];
-        final boolean[] checked = new boolean[ToolkitModules.ALL.length];
         final java.util.Set<String> selected = new java.util.LinkedHashSet<>(ToolkitModules.getEnabled(this));
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(mT.surface);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(12), dp(6), dp(12), dp(4));
+        sv.addView(list);
+
         for (int i = 0; i < ToolkitModules.ALL.length; i++) {
-            ToolkitModules.ModuleDef m = ToolkitModules.ALL[i];
-            String badge = m.needsMagisk ? " [Needs Magisk]" : "";
-            labels[i] = m.label + badge + "\n" + m.summary + " · " + m.magiskNote;
-            checked[i] = selected.contains(m.id);
+            final ToolkitModules.ModuleDef m = ToolkitModules.ALL[i];
+            if (i > 0) list.addView(makeDivider());
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(7), 0, dp(7));
+
+            LinearLayout textCol = new LinearLayout(this);
+            textCol.setOrientation(LinearLayout.VERTICAL);
+
+            LinearLayout topLine = new LinearLayout(this);
+            topLine.setOrientation(LinearLayout.HORIZONTAL);
+            topLine.setGravity(Gravity.CENTER_VERTICAL);
+            TextView lbl = makeText(m.label, 11.5f, true);
+            topLine.addView(lbl);
+            TextView badge = m.needsMagisk
+                    ? makeBadge("Magisk", mT.warn, mT.warnSoft)
+                    : (m.magiskNote.startsWith("No root")
+                            ? makeBadge("No root", mT.ok, mT.okSoft)
+                            : makeBadge("Optional", mT.accent, mT.accentSoft));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.setMargins(dp(5), 0, 0, 0);
+            topLine.addView(badge, blp);
+            textCol.addView(topLine);
+
+            TextView sum = makeMuted(m.summary, 9.5f);
+            sum.setPadding(0, dp(1), dp(6), 0);
+            textCol.addView(sum);
+
+            row.addView(textCol, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final Switch sw = new Switch(this);
+            sw.setChecked(selected.contains(m.id));
+            sw.setOnCheckedChangeListener((b, isChecked) -> {
+                if (isChecked) selected.add(m.id); else selected.remove(m.id);
+            });
+            row.addView(sw);
+            row.setOnClickListener(v -> sw.toggle());
+            list.addView(row);
         }
+
         new AlertDialog.Builder(this)
                 .setTitle("Manage modules")
-                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> {
-                    String id = ToolkitModules.ALL[which].id;
-                    if (isChecked) selected.add(id); else selected.remove(id);
-                })
+                .setView(sv)
                 .setPositiveButton("Save", (d, w) -> {
                     ToolkitModules.save(this, selected);
                     notifyConfigChanged();
@@ -1120,9 +1183,12 @@ public final class MainActivity extends Activity {
         boolean svc = Prefs.serviceRunning;
         boolean canWrite = Settings.System.canWrite(this);
         boolean daemon = Prefs.daemonConnected;
-        mStatusService.setText("Service: " + (svc ? "Active" : "Disabled"));
-        mStatusWrite.setText("Modify settings: " + (canWrite ? "Granted" : "Missing"));
-        mStatusDaemon.setText("Edge monitor: " + (daemon ? ("Active (" + Prefs.daemonMode + ")") : "Not connected"));
+        styleBadge(mStatusService, svc ? "Active" : "Disabled",
+                svc ? mT.ok : mT.bad, svc ? mT.okSoft : mT.badSoft);
+        styleBadge(mStatusWrite, canWrite ? "Granted" : "Missing",
+                canWrite ? mT.ok : mT.warn, canWrite ? mT.okSoft : mT.warnSoft);
+        styleBadge(mStatusDaemon, daemon ? "Connected" : "Offline",
+                daemon ? mT.ok : mT.warn, daemon ? mT.okSoft : mT.warnSoft);
         int magiskVis = daemon ? android.view.View.GONE : android.view.View.VISIBLE;
         if (mStatusMagiskNote != null) mStatusMagiskNote.setVisibility(magiskVis);
         if (mCornerMagiskNote != null) mCornerMagiskNote.setVisibility(magiskVis);
@@ -1172,8 +1238,14 @@ public final class MainActivity extends Activity {
         mTabData.setVisibility(idx == 2 ? android.view.View.VISIBLE : android.view.View.GONE);
         mTabSystem.setVisibility(idx == 3 ? android.view.View.VISIBLE : android.view.View.GONE);
         for (int i = 0; i < mTabButtons.length; i++) {
-            mTabButtons[i].setAlpha(i == idx ? 1.0f : 0.55f);
-            mTabButtons[i].setTypeface(null, i == idx ? Typeface.BOLD : Typeface.NORMAL);
+            boolean active = (i == idx);
+            Button tb = mTabButtons[i];
+            tb.setBackground(active
+                    ? mT.rounded(mT.accent, 9, android.graphics.Color.TRANSPARENT, 0f)
+                    : null);
+            tb.setTextColor(active ? mT.accentText : mT.textSecondary);
+            tb.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+            tb.setAlpha(1.0f);
         }
         if (idx == 3) {
             requestHealthCheck();
@@ -1190,37 +1262,62 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshHealthCard() {
-        if (mHealthStatus == null) return;
+        if (mHealthRows == null) return;
         SystemHealthHelper.Snapshot s = SystemHealthHelper.getSnapshot();
+        mHealthRows.removeAllViews();
         if (!s.valid) {
-            mHealthPowerBtn.setText("Red Power key: Tap Check now");
-            mHealthMobBtn.setText("Mobile data always on: Tap Check now");
-            mHealthStatus.setText("Not checked yet. Open System tab or tap Check now.");
+            mHealthRows.addView(makeMuted("Open System tab or tap Check now to inspect live patches & Doze.", 10.5f));
             mHealthMeta.setText("");
             mHealthEtarBtn.setVisibility(android.view.View.GONE);
             return;
         }
-        mHealthPowerBtn.setText("Red Power key: "
-                + (s.powerButtonAction == 0 ? "Direct lock (0)" : (s.powerButtonAction == 1 ? "Home first (1)" : "Default/unset")));
-        mHealthMobBtn.setText("Mobile data always on: "
-                + (s.mobileDataAlwaysOn == 0 ? "Off (0, battery best)" : (s.mobileDataAlwaysOn == 1 ? "On (1)" : "Unset")));
 
-        StringBuilder sb = new StringBuilder();
-        sb.append("bpf_netmaps_fix: ").append(SystemHealthHelper.describeConnectivity(s.connectivitySha)).append('\n');
-        sb.append("services.jar: ").append(SystemHealthHelper.describeServices(s.servicesSha)).append('\n');
-        sb.append("enable_doze: ").append(s.dozeOverlayHidden ? "OK (overlay hidden)" : "MISSING (disabled!)")
-                .append(s.dozeDeepEnabled ? " · Deep ON" : " · Deep OFF").append('\n');
-        sb.append("hide_broken_sensors: ").append(SystemHealthHelper.describeSensors(s.sensorsSha)).append('\n');
-        sb.append("los_dialer_messaging: ").append(SystemHealthHelper.describeAudioPolicy(s.audioPolicySha))
-                .append(s.incall2Rows ? " · 2-row ON" : " · 2-row OFF").append('\n');
-        sb.append("Doze whitelist: microG=").append(s.gmsWhitelisted ? "OK" : "MISSING");
+        mSuppressToggleCb = true;
+        if (mHealthPowerSwitch != null) mHealthPowerSwitch.setChecked(s.powerButtonAction == 0);
+        if (mHealthMobSwitch != null) mHealthMobSwitch.setChecked(s.mobileDataAlwaysOn == 1);
+        mSuppressToggleCb = false;
+
+        addHealthRow("bpf_netmaps_fix",
+                s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V2) ? "v2.0 OK"
+                        : (s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V1) ? "v1.0" : "Check"),
+                s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V2) ? 0
+                        : (s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V1) ? 1 : 2));
+        addHealthRow("services.jar",
+                s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V2) ? "v2.0 OK"
+                        : (s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V1) ? "v1.0" : "Check"),
+                s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V2) ? 0
+                        : (s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V1) ? 1 : 2));
+        addHealthRow("enable_doze",
+                s.dozeOverlayHidden ? (s.dozeDeepEnabled ? "OK · Deep" : "Hidden") : "Missing",
+                s.dozeOverlayHidden ? 0 : 2);
+        addHealthRow("hide_broken_sensors",
+                s.sensorsSha.startsWith(SystemHealthHelper.SHA_SENSORS_V1) ? "v1.0 OK" : "Check",
+                s.sensorsSha.startsWith(SystemHealthHelper.SHA_SENSORS_V1) ? 0 : 1);
+        addHealthRow("los_dialer_messaging",
+                s.audioPolicySha.startsWith(SystemHealthHelper.SHA_AUDIOPOLICY_V11)
+                        ? (s.incall2Rows ? "v1.1 · 2-row" : "v1.1") : "Check",
+                s.audioPolicySha.startsWith(SystemHealthHelper.SHA_AUDIOPOLICY_V11) ? 0 : 1);
+        addHealthRow("microG Doze",
+                s.gmsWhitelisted ? "Allowed" : "Missing",
+                s.gmsWhitelisted ? 0 : 2);
         if (s.etarInstalled) {
-            sb.append(" · Etar=").append(s.etarWhitelisted ? "OK" : "MISSING");
+            addHealthRow("Etar Doze",
+                    s.etarWhitelisted ? "Allowed" : "Missing",
+                    s.etarWhitelisted ? 0 : 1);
         }
-        mHealthStatus.setText(sb.toString());
+
         mHealthMeta.setText("Checked " + DataQuotaManager.fmtAgo(s.checkedAtMs));
         mHealthEtarBtn.setVisibility(s.etarInstalled && !s.etarWhitelisted
                 ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
+    private void addHealthRow(String name, String badgeText, int level) {
+        if (mHealthRows.getChildCount() > 0) {
+            mHealthRows.addView(makeDivider());
+        }
+        int fg = level == 0 ? mT.ok : (level == 1 ? mT.warn : mT.bad);
+        int bg = level == 0 ? mT.okSoft : (level == 1 ? mT.warnSoft : mT.badSoft);
+        mHealthRows.addView(makeStatusRow(name, makeBadge(badgeText, fg, bg)));
     }
 
     private void refreshQuotaCard() {
@@ -1258,7 +1355,7 @@ public final class MainActivity extends Activity {
             mQuotaMeta.setText(meta);
 
             final double clamped = Math.max(0.0, Math.min(100.0, s.pct));
-            final int color = s.pct >= 90.0 ? 0xFFC62828 : (s.pct >= 70.0 ? 0xFFEF6C00 : 0xFF2E7D32);
+            final int color = s.pct >= 90.0 ? mT.bad : (s.pct >= 70.0 ? mT.warn : mT.ok);
             if (mQuotaBarFill.getBackground() instanceof GradientDrawable) {
                 ((GradientDrawable) mQuotaBarFill.getBackground()).setColor(color);
             }
@@ -1324,10 +1421,51 @@ public final class MainActivity extends Activity {
     }
 
     private Button makeButton(String text, android.view.View.OnClickListener listener) {
+        return makeOutlineButton(text, listener);
+    }
+
+    private Button makePrimaryButton(String text, android.view.View.OnClickListener listener) {
+        Button b = makeFlatButton(text, listener);
+        b.setBackground(mT.rippleRounded(mT.accent, 10, android.graphics.Color.TRANSPARENT, 0f));
+        b.setTextColor(mT.accentText);
+        b.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(3), 0, dp(3));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private Button makeTonalButton(String text, android.view.View.OnClickListener listener) {
+        Button b = makeFlatButton(text, listener);
+        b.setBackground(mT.rippleRounded(mT.accentSoft, 10, android.graphics.Color.TRANSPARENT, 0f));
+        b.setTextColor(mT.accent);
+        b.setTypeface(null, Typeface.BOLD);
+        return b;
+    }
+
+    private Button makeOutlineButton(String text, android.view.View.OnClickListener listener) {
+        Button b = makeFlatButton(text, listener);
+        b.setBackground(mT.rippleRounded(mT.surfaceAlt, 10, mT.border, 1f));
+        b.setTextColor(mT.textPrimary);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(3), 0, dp(3));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private Button makeFlatButton(String text, android.view.View.OnClickListener listener) {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(12);
+        b.setTextSize(11);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setStateListAnimator(null);
+        b.setPadding(dp(12), dp(9), dp(12), dp(9));
         b.setOnClickListener(listener);
         return b;
     }
@@ -1335,11 +1473,8 @@ public final class MainActivity extends Activity {
     private LinearLayout makeCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(12));
-        bg.setColor(0x18888888);
-        card.setBackground(bg);
+        card.setPadding(dp(13), dp(11), dp(13), dp(11));
+        card.setBackground(mT.rounded(mT.surface, 14, mT.border, 1f));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(10));
@@ -1347,17 +1482,71 @@ public final class MainActivity extends Activity {
         return card;
     }
 
+    private LinearLayout makeStatusRow(String label, TextView badge) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(5), 0, dp(5));
+        TextView tv = makeText(label, 11, false);
+        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(badge);
+        return row;
+    }
+
+    private TextView makeBadge(String text, int fg, int bg) {
+        TextView tv = new TextView(this);
+        tv.setTextSize(9.5f);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setPadding(dp(7), dp(2), dp(7), dp(2));
+        styleBadge(tv, text, fg, bg);
+        return tv;
+    }
+
+    private void styleBadge(TextView tv, String text, int fg, int bg) {
+        tv.setText(text);
+        tv.setTextColor(fg);
+        tv.setBackground(mT.rounded(bg, 99, android.graphics.Color.TRANSPARENT, 0f));
+    }
+
+    private android.view.View makeDivider() {
+        android.view.View v = new android.view.View(this);
+        v.setBackgroundColor(mT.divider);
+        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+        return v;
+    }
+
+    private void addTopMargin(android.view.View v, int topDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(topDp), 0, 0);
+        v.setLayoutParams(lp);
+    }
+
     private TextView makeMagiskNote(String text) {
-        TextView tv = makeText(text, 10, true);
-        tv.setTextColor(0xFFEF6C00);
-        tv.setPadding(0, dp(2), 0, dp(4));
+        TextView tv = makeText(text, 9.5f, true);
+        tv.setTextColor(mT.warn);
+        tv.setBackground(mT.rounded(mT.warnSoft, 8, android.graphics.Color.TRANSPARENT, 0f));
+        tv.setPadding(dp(8), dp(6), dp(8), dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(2), 0, dp(6));
+        tv.setLayoutParams(lp);
         tv.setVisibility(android.view.View.GONE);
         return tv;
     }
 
     private TextView makeSectionTitle(String text) {
-        TextView tv = makeText(text, 13, true);
-        tv.setPadding(0, 0, 0, dp(4));
+        TextView tv = makeText(text, 12.5f, true);
+        tv.setTextColor(mT.textPrimary);
+        tv.setPadding(0, 0, 0, dp(6));
+        return tv;
+    }
+
+    private TextView makeMuted(String text, float sp) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(sp);
+        tv.setTextColor(mT.textSecondary);
         return tv;
     }
 
@@ -1365,17 +1554,19 @@ public final class MainActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(sp);
-        if (bold) tv.setTypeface(tv.getTypeface(), Typeface.BOLD);
+        tv.setTextColor(mT.textPrimary);
+        if (bold) tv.setTypeface(null, Typeface.BOLD);
         return tv;
     }
 
     private Switch makeSwitch(String label, boolean initial, android.widget.CompoundButton.OnCheckedChangeListener listener) {
         Switch sw = new Switch(this);
         sw.setText(label);
-        sw.setTextSize(12);
+        sw.setTextSize(11.5f);
+        sw.setTextColor(mT.textPrimary);
         sw.setChecked(initial);
         sw.setGravity(Gravity.CENTER_VERTICAL);
-        sw.setPadding(0, dp(4), 0, dp(4));
+        sw.setPadding(0, dp(5), 0, dp(5));
         sw.setOnCheckedChangeListener(listener);
         return sw;
     }

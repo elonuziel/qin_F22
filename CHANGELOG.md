@@ -4,6 +4,15 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — F22 Toolkit `v2.3` (Full UI Polish for `320×480 dp` @ `1.28×` Font Scale)
+- Inspected live screenshots across all 4 tabs and the `Manage modules` dialog; fixed every visual defect found:
+  - **Invisible white status bar icons on light background:** added proper Day/Night themes (`res/values/styles.xml` with `windowLightStatusBar=true`, `windowLightNavigationBar=true`, `#F4F5F9`; `res/values-night/styles.xml` `#111318`).
+  - **Low-contrast gray-on-gray text & muddy cards:** added `UiTheme.java` high-contrast Day/Night tokens (`#FFFFFF` cards + crisp `#DCE1EC` border on `#F4F5F9`, deep `#141821` primary text, `#566074` secondary text, `#2F5D9F` accent; matching dark mode palette).
+  - **Chunky legacy `DeviceDefault` gray slab buttons & loose button tabs:** replaced with flat rounded `RippleDrawable` buttons (`primary`, `tonal`, `outline`, zero drop shadow) and a single rounded **segmented pill tab bar**.
+  - **Giant wrapped `Manage modules` dialog (`1.5` items visible at `1.28×`):** replaced `setMultiChoiceItems` with a compact custom scrollable list featuring right-aligned `Switch`es and tiny colored **`Magisk`** / **`Optional`** / **`No root`** pills.
+  - **Status, Device Toggles & System Fixes Health cards:** replaced raw text lines and wrapped 2-line buttons with crisp key/value rows, colored status pills (`Active` / `Granted` / `Connected` / `v2.0 OK` / `Allowed`), and real `Switch` toggle rows.
+- Bumped `AndroidManifest.xml` (`versionCode=13`, `versionName=2.3`) and `magisk_modules/qin_gestures/module.prop` (`v2.3`, `versionCode=230`).
+
 ## 2026-12-31 — F22 Toolkit `v2.2` (In-App Magisk Requirement Badges & Hints)
 - Added `needsMagisk` + `magiskNote` metadata to every module in `ToolkitModules.java`.
 - Tagged `[Needs Magisk]` modules (`Corner Swipe → Assistant`, `Per-App Auto Zoom-Out`, `System Health & Toggles`) and added per-module root/optional/no-root notes directly inside the **Manage modules** picker.
