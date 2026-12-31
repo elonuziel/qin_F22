@@ -14,6 +14,11 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
   - `MainActivity` adds a **Modules** button in the header and auto-hides empty cards and tabs (e.g., removing `WE826 Data Quota Sync` removes the entire **Data** tab and QS tile).
 - **Updated [docs/00-install-guide.md](docs/00-install-guide.md)** with clear App-only vs. Magisk-first vs. App-first-then-Magisk install paths and optional system-fix module order.
 - Bumped `AndroidManifest.xml` (`versionCode=11`, `versionName=2.1`) and `magisk_modules/qin_gestures/module.prop` (`v2.1`, `versionCode=210`).
+- **Verified live (CI run `52883720271` in `27 s`, published release `gestures-v2.1`):**
+  - `QinGestures-v2.1.apk` (`99,048` B, SHA-256 `f4f887695dfc8b469faae1ff26be672357b6ee0fd52dfe380b056a2e447ea8b9`)
+  - `qin_f22_gestures_rotate_edgeback_v2.1.zip` (`95,050` B, SHA-256 `94b09095cf87d12d4d2ae1941342b2ba581bed72e91c56ff7d0120fb7c08cd5a`) — archived to `_local_cloud_backup/releases/`.
+  - Installed in place (`adb install -r`: `Success`), persisted APK & LF-clean `module.prop` to `/data/adb/modules/qin_gestures/` (SHA-256 `f4f88769...`).
+  - Confirmed one-time upgrade auto-migration populated `enabled_modules_json` with all 9 modules, `qin_edge_daemon` connected `ESTAB` on `127.0.0.1:47621`, and zero `AndroidRuntime:E` / `FATAL` crashes.
 
 ## 2026-12-31 — F22 Toolkit `v2.0` (Rebrand, 4-Tab UI, System Health Dashboard) & Unified `services.jar` `v2.0`
 - **Phase 1 — Hygiene & Eliminated Live `services.jar` Drift:**
