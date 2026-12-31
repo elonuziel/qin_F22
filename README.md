@@ -24,10 +24,10 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   └── wifi_mac_rand_overlay/         # Pure XML static RRO APK enabling connected Wi-Fi MAC randomization
 ├── magisk_modules/
 │   ├── bpf_netmaps_fix/               # Magisk in-place APEX patcher for BpfNetMaps + NetworkStats (v2.0)
-│   ├── qin_gestures/                  # Magisk wrapper for Qin Gestures (v1.8)
+│   ├── qin_gestures/                  # Magisk wrapper for F22 Toolkit (v2.7)
 │   ├── enable_doze/                   # Magisk whiteout + mobile_data_always_on=0 + BPF Doze/Data Saver allowlist (v1.3)
 │   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
-│   ├── power_lock_in_call/            # Magisk in-place services.jar patcher so Power always locks during calls (v1.0)
+│   ├── power_lock_in_call/            # Magisk in-place services.jar patcher: in-call Power lock + sw481dp zoom-out (v2.0)
 │   ├── wifi_mac_rand/                 # Static product RRO APK enabling connected Wi-Fi MAC randomization (v1.0)
 │   └── los_dialer_messaging/          # Magisk wrapper for Dialer/SMS/CallRec/Speaker fix (v1.1)
 ├── scripts/
@@ -92,7 +92,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - Removed DumberOS's `-18 dB` software attenuation (`/metadata/phh/disable_tel_earpiece`) and raised `SpeechVol_AudioParam.xml` speaker top step from `-4 dB` to `0 dB` (`+22 dB` total vs stock DumberOS!).
 - **Gotcha:** Unlock user 0 once after reboot before tapping **Record** (Android CE storage requirement).
 
-### 2. Tilt-to-Rotate Button, Edge-Back Gestures, Assistant Triggers, Speed Dial, Protected App Lock, Per-App Auto Zoom-Out & Shared 100 GB Quota Sync (`v1.8`)
+### 2. F22 Toolkit — Gestures, App Lock, Auto Zoom-Out, Quota Sync & System Health (`v2.7`)
 - **Full write-up:** [docs/02-rotation-and-edge-back.md](docs/02-rotation-and-edge-back.md)
 - **Source & Module:** `apps/qin_gestures/` + `magisk_modules/qin_gestures/`
 - **Root cause:** DumberOS's `SystemUI.apk` compiles `NavigationBarControllerImpl.createNavigationBar(...)` to a no-op stub, which kills **both** the floating rotate button **and** SystemUI's `EdgeBackGestureHandler` (and prevents Launcher3 corner-assistant gestures). Additionally, Launcher3's **Hidden & protected apps** lock only runs inside Launcher3's UI, so notifications, deep links, share intents, Recents, and direct unlocks bypass it.
@@ -118,7 +118,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 - **Root cause:** The Qin F22 Pro has no physical gyroscope or magnetometer (`/dev/sensorlist` reports `virtual_gyro` and `NULL`), yet `sensors.mt6768.so` still advertises 6 dependent `ApFusion` sensors (`ORIENTATION`, `GRAVITY`, `LINEARACCEL`, `ROTATION_VECTOR`, `GAME_ROTATION_VECTOR`, `GEOMAGNETIC_ROTATION_VECTOR`) that fail with `handle: 1 not found` and emit constant zeros.
 - **Solution:** A SHA-256-verified Magisk module that patches the device's own `sensors.mt6768.so` in-place (6 single-instruction `b` skips inside `SensorList::initSensorList()`, zero vendor binaries redistributed), leaving the 11 working sensors intact.
 
-### 5. Red Power Button Direct Lock & In-Call Lock (`key_power_button_action=0` + `power_lock_in_call` `v1.0`)
+### 5. Red Power Button Direct Lock & Unified `services.jar` Fixes (`key_power_button_action=0` + `power_lock_in_call` `v2.0`)
 - **Full write-up:** [docs/02-rotation-and-edge-back.md](docs/02-rotation-and-edge-back.md)
 - **Module & patcher:** `magisk_modules/power_lock_in_call/` + `scripts/patch_services_power.py`
 - **Root causes:**
@@ -126,7 +126,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - During calls, `PhoneWindowManager.interceptPowerKeyDown()` ignores `mIncallPowerBehavior=sleep` and unconditionally calls `TelecomManager.endCall()` when `isRinging() || isInCall()`.
 - **Solutions:**
   - Set `content insert --uri content://lineagesettings/system --bind name:s:key_power_button_action --bind value:i:0` (persisted in `lineagesettings.db`, immediate effect, no reboot/module needed).
-  - Flash `power_lock_in_call` `v1.0` — SHA-256-verified in-place patch on the device's own `/system/framework/services.jar` (`classes2.dex+0x45f454`: `38001500` → `28150000`, `goto -> 0x002d; nop`), verified with ART `dex2oat64 --compiler-filter=verify`, with `c 0,0` whiteouts on stale `oat/arm64/services.*` files. Skips `endCall()` for both active and incoming ringing calls.
+  - Flash `power_lock_in_call` `v2.0` — SHA-256-verified in-place patch on the device's own `/system/framework/services.jar` (`classes2.dex+0x45f454`: `38001500` → `28150000`, `goto -> 0x002d; nop` + `classes3.dex` `sw481dp` zoom-out fix), verified with ART `dex2oat64 --compiler-filter=verify`, with `c 0,0` whiteouts on stale `oat/arm64/services.*` files. Skips `endCall()` for both active and incoming ringing calls.
 
 ### 6. `BpfNetMaps` & `NetworkStats` Fix (`bpf_netmaps_fix` `v2.0`)
 - **Full write-up:** [docs/06-bpf-netmaps-stats-bug.md](docs/06-bpf-netmaps-stats-bug.md)
@@ -196,7 +196,7 @@ python .\scripts\patch_audiopolicy.py stock.so patched.so
 4. **DumberOS `Aperture.apk` shutter button:** previously noted `android:visibility="gone"` inside DumberOS's stock `Aperture.apk` — unrelated to `RUN_ANY_IN_BACKGROUND`.
 5. **Configure `dialer-v1.1` CI secrets (optional):** add `LOS_DIALER_APK_URL`, `LOS_MESSAGING_APK_URL`, and `STOCK_AUDIOPOLICY_SO_URL` in GitHub → Settings → Secrets if you want GitHub Actions to build `los_dialer_messaging` automatically on `dialer-v*` tags.
 6. **If a newer DumberOS build drops:** run `scripts/check-gsi-compat.ps1 -ImagePath <new.img>` first, re-verify SHA-256s of `libaudiopolicymanagerdefault.so`, `services.jar`, and `SpeechVol_AudioParam.xml` before updating `scripts/patch_audiopolicy.py`, `scripts/patch_services_power.py`, and `customize.sh`, and re-check whether `NavigationBarControllerImpl.createNavigationBar` is still stubbed (and whether `key_power_button_action=0` still applies).
-7. **Live call check:** confirm pressing the red `POWER` button locks/sleeps the screen during both an active call and an incoming ringing call with `power_lock_in_call` `v1.0`.
+7. **Live call check:** confirm pressing the red `POWER` button locks/sleeps the screen during both an active call and an incoming ringing call with `power_lock_in_call` `v2.0`.
 
 ---
 

@@ -1367,15 +1367,6 @@ public final class MainActivity extends Activity {
         mHealthRows.addView(row);
     }
 
-    private void addHealthRow(String name, String badgeText, int level) {
-        if (mHealthRows.getChildCount() > 0) {
-            mHealthRows.addView(makeDivider());
-        }
-        int fg = level == 0 ? mT.ok : (level == 1 ? mT.warn : mT.bad);
-        int bg = level == 0 ? mT.okSoft : (level == 1 ? mT.warnSoft : mT.badSoft);
-        mHealthRows.addView(makeStatusRow(name, makeBadge(badgeText, fg, bg)));
-    }
-
     private void refreshQuotaCard() {
         if (mQuotaSummary == null) return;
         DataQuotaManager.Snapshot s = DataQuotaManager.getSnapshot(this);
