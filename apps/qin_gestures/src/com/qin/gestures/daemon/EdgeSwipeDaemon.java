@@ -51,7 +51,7 @@ public final class EdgeSwipeDaemon {
     private static volatile int sAppliedDensityDpi = 0;
     private static final Object sDensityLock = new Object();
 
-    private static volatile boolean sEdgeEnabled = true;
+    private static volatile boolean sEdgeEnabled = false;
     private static volatile int sEdgeLeftPx = 48;
     private static volatile int sEdgeRightPx = 48;
     private static volatile int sBottomExclPx = 64;
@@ -64,7 +64,8 @@ public final class EdgeSwipeDaemon {
     private static volatile boolean sUnlocked = true;
     private static volatile int sNavMode = 2;
 
-    private static volatile boolean sCornerEnabled = true;
+    private static volatile boolean sCornerEnabled = false;
+    private static volatile boolean sCellPollEnabled = false;
     private static volatile int sCornerSizePx = 84;
     private static volatile int sCornerThresholdPx = 120;
 
@@ -112,7 +113,7 @@ public final class EdgeSwipeDaemon {
                 if (sInteractive && sUnlocked && sWriter != null) {
                     new Thread(() -> syncTrustDbIfChanged(false), "QinTrustWatch").start();
                 }
-                if ((++sHeartbeatTick % 12) == 0) {
+                if (sCellPollEnabled && (++sHeartbeatTick % 12) == 0) {
                     new Thread(() -> updateAndSendCellStats(null, false), "QinCellTick").start();
                 }
                 h.postDelayed(this, 5000);
@@ -161,6 +162,8 @@ public final class EdgeSwipeDaemon {
                     } else if (line.startsWith("CELL_QUERY")) {
                         final String reqCycle = line.length() > 10 ? line.substring(10).trim() : "";
                         new Thread(() -> updateAndSendCellStats(reqCycle, true), "QinCellQuery").start();
+                    } else if (line.startsWith("CELL_POLL ")) {
+                        sCellPollEnabled = "1".equals(line.substring(10).trim());
                     } else if (line.equals("HEALTH_QUERY")) {
                         new Thread(EdgeSwipeDaemon::sendHealthSnapshot, "QinHealthQuery").start();
                     } else if (line.startsWith("SET_POWER_ACTION ")) {

@@ -59,10 +59,22 @@ public final class MainActivity extends Activity {
     private Button mCornerAssistBtn;
     private Button mSpeedScopeBtn;
     private Button mSpeedModeBtn;
+    private LinearLayout mTabBar;
+    private LinearLayout mEmptyStateCard;
     private LinearLayout mTabControls;
     private LinearLayout mTabApps;
     private LinearLayout mTabData;
     private LinearLayout mTabSystem;
+    private LinearLayout mCardBindings;
+    private LinearLayout mCardSpeedDial;
+    private LinearLayout mCardCorner;
+    private LinearLayout mCardRotate;
+    private LinearLayout mCardEdgeBack;
+    private LinearLayout mCardAppLock;
+    private LinearLayout mCardAutoZoom;
+    private LinearLayout mCardQuota;
+    private LinearLayout mCardSysToggle;
+    private LinearLayout mCardHealth;
     private Button[] mTabButtons;
     private int mActiveTab = 0;
 
@@ -116,19 +128,29 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(14), dp(14), dp(14), dp(28));
         scroll.addView(root);
 
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = makeText("F22 Toolkit", 19, true);
         title.setPadding(0, 0, 0, dp(2));
-        root.addView(title);
-
-        TextView sub = makeText("v2.0 · Controls, apps, data quota & system health", 11, false);
+        titleCol.addView(title);
+        TextView sub = makeText("v2.1 · Plug-and-play modules", 11, false);
         sub.setAlpha(0.75f);
-        sub.setPadding(0, 0, 0, dp(8));
-        root.addView(sub);
+        titleCol.addView(sub);
+        headerRow.addView(titleCol, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button modBtn = makeButton("Modules", v -> showModulesDialog());
+        modBtn.setTextSize(11);
+        headerRow.addView(modBtn);
+        headerRow.setPadding(0, 0, 0, dp(8));
+        root.addView(headerRow);
 
-        // 4-tab bar
-        LinearLayout tabBar = new LinearLayout(this);
-        tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        tabBar.setPadding(0, 0, 0, dp(10));
+        // 4-tab bar (tabs auto-hide when no modules in them are enabled)
+        mTabBar = new LinearLayout(this);
+        mTabBar.setOrientation(LinearLayout.HORIZONTAL);
+        mTabBar.setPadding(0, 0, 0, dp(10));
         String[] tabNames = {"Controls", "Apps", "Data", "System"};
         mTabButtons = new Button[tabNames.length];
         for (int i = 0; i < tabNames.length; i++) {
@@ -139,10 +161,22 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             tlp.setMargins(i == 0 ? 0 : dp(2), 0, i == tabNames.length - 1 ? 0 : dp(2), 0);
-            tabBar.addView(tb, tlp);
+            mTabBar.addView(tb, tlp);
             mTabButtons[i] = tb;
         }
-        root.addView(tabBar);
+        root.addView(mTabBar);
+
+        mEmptyStateCard = makeCard();
+        mEmptyStateCard.addView(makeSectionTitle("No modules enabled yet"));
+        TextView emptyTip = makeText(
+                "Everything starts OFF on a fresh install — zero sensors, overlays, or router sync running. Pick only the modules you want.",
+                11, false);
+        emptyTip.setAlpha(0.85f);
+        emptyTip.setPadding(0, 0, 0, dp(8));
+        mEmptyStateCard.addView(emptyTip);
+        mEmptyStateCard.addView(makeButton("Choose modules…", v -> showModulesDialog()));
+        mEmptyStateCard.addView(makeButton("Apply preset…", v -> showPresetsDialog()));
+        root.addView(mEmptyStateCard);
 
         mTabControls = new LinearLayout(this);
         mTabControls.setOrientation(LinearLayout.VERTICAL);
@@ -185,6 +219,7 @@ public final class MainActivity extends Activity {
 
         // Shared 100 GB Data Quota card (WE826-T2 two-way sync)
         LinearLayout quotaCard = makeCard();
+        mCardQuota = quotaCard;
         quotaCard.addView(makeSectionTitle("Shared 100 GB Data Quota"));
         quotaCard.addView(makeSwitch("Auto-sync with WE826 on Wi-Fi", Prefs.isQuotaEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_QUOTA_ENABLED, checked).apply();
@@ -261,6 +296,7 @@ public final class MainActivity extends Activity {
 
         // Protected App Lock card
         LinearLayout lockCard = makeCard();
+        mCardAppLock = lockCard;
         lockCard.addView(makeSectionTitle("Protected App Lock"));
         lockCard.addView(makeSwitch("Enforce app lock", Prefs.isAppLockEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_APPLOCK_ENABLED, checked).apply();
@@ -286,6 +322,7 @@ public final class MainActivity extends Activity {
 
         // Per-App Auto Zoom-Out card
         LinearLayout zoomCard = makeCard();
+        mCardAutoZoom = zoomCard;
         zoomCard.addView(makeSectionTitle("Per-App Auto Zoom-Out"));
         zoomCard.addView(makeSwitch("Enable auto zoom-out", Prefs.isAutoZoomEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_AUTO_ZOOM_ENABLED, checked).apply();
@@ -307,6 +344,7 @@ public final class MainActivity extends Activity {
 
         // Multi-key long-press bindings card
         LinearLayout bindCard = makeCard();
+        mCardBindings = bindCard;
         bindCard.addView(makeSectionTitle("Keypad Long-Press Bindings"));
         bindCard.addView(makeSwitch("Enable key bindings", Prefs.isAssistKeyEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_ASSIST_KEY_ENABLED, checked).apply();
@@ -340,6 +378,7 @@ public final class MainActivity extends Activity {
 
         // Speed Dial card
         LinearLayout sdCard = makeCard();
+        mCardSpeedDial = sdCard;
         sdCard.addView(makeSectionTitle("Speed Dial (Long-Press 0–9)"));
         sdCard.addView(makeSwitch("Enable speed dial", Prefs.isSpeedDialEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_SPEED_DIAL_ENABLED, checked).apply();
@@ -370,6 +409,7 @@ public final class MainActivity extends Activity {
 
         // Corner Swipe -> Assistant card
         LinearLayout cornerCard = makeCard();
+        mCardCorner = cornerCard;
         cornerCard.addView(makeSectionTitle("Corner Swipe → Assistant"));
         cornerCard.addView(makeSwitch("Enable bottom-corner swipe", Prefs.isCornerAssistEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_CORNER_ASSIST_ENABLED, checked).apply();
@@ -404,6 +444,7 @@ public final class MainActivity extends Activity {
 
         // Rotation card
         LinearLayout rotCard = makeCard();
+        mCardRotate = rotCard;
         rotCard.addView(makeSectionTitle("Tilt-to-Rotate Button"));
         rotCard.addView(makeSwitch("Enable rotate suggestion", Prefs.isRotateEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_ROTATE_ENABLED, checked).apply();
@@ -438,6 +479,7 @@ public final class MainActivity extends Activity {
 
         // Edge back card
         LinearLayout backCard = makeCard();
+        mCardEdgeBack = backCard;
         backCard.addView(makeSectionTitle("Edge-Back Gestures"));
         backCard.addView(makeSwitch("Enable left/right edge back", Prefs.isEdgeBackEnabled(this), (b, checked) -> {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_EDGE_BACK_ENABLED, checked).apply();
@@ -474,6 +516,7 @@ public final class MainActivity extends Activity {
 
         // System tab: Quick toggles + Live health dashboard
         LinearLayout sysToggleCard = makeCard();
+        mCardSysToggle = sysToggleCard;
         sysToggleCard.addView(makeSectionTitle("Device Toggles"));
         mHealthPowerBtn = makeButton("Red Power key: Checking…", v -> {
             SystemHealthHelper.Snapshot s = SystemHealthHelper.getSnapshot();
@@ -502,6 +545,7 @@ public final class MainActivity extends Activity {
         mTabSystem.addView(sysToggleCard);
 
         LinearLayout healthCard = makeCard();
+        mCardHealth = healthCard;
         healthCard.addView(makeSectionTitle("System Fixes Health"));
         mHealthStatus = makeText("Tap Check now to read live patch & Doze status.", 11, false);
         mHealthStatus.setLineSpacing(dp(2), 1.0f);
@@ -525,10 +569,106 @@ public final class MainActivity extends Activity {
         mTabSystem.addView(healthCard);
 
         setContentView(scroll);
-        selectTab(0);
+        applyModuleVisibility();
         updateLabels();
         refreshLists();
         refreshStatus();
+    }
+
+    private void applyModuleVisibility() {
+        boolean hasControls = ToolkitModules.anyInTab(this, "controls");
+        boolean hasApps = ToolkitModules.anyInTab(this, "apps");
+        boolean hasData = ToolkitModules.anyInTab(this, "data");
+        boolean hasSystem = ToolkitModules.anyInTab(this, "system");
+        boolean any = hasControls || hasApps || hasData || hasSystem;
+
+        mCardRotate.setVisibility(ToolkitModules.isEnabled(this, ToolkitModules.ROTATE)
+                ? android.view.View.VISIBLE : android.view.View.GONE);
+        mCardEdgeBack.setVisibility(ToolkitModules.isEnabled(this, ToolkitModules.EDGE_BACK)
+                ? android.view.View.VISIBLE : android.view.View.GONE);
+        mCardCorner.setVisibility(ToolkitModules.isEnabled(this, ToolkitModules.CORNER_ASSIST)
+                ? android.view.View.VISIBLE : android.view.View.GONE);
+        mCardBindings.setVisibility(ToolkitModules.isEnabled(this, ToolkitModules.KEY_BINDINGS)
+                ? android.view.View.VISIBLE : android.view.View.GONE);
+        mCardSpeedDial.setVisibility(ToolkitModules.isEnabled(this, ToolkitModules.SPEED_DIAL)
+                ? android.view.View.VISIBLE : android.view.View.GONE);
+        mCardAppLock.setVisibility(ToolkitModules.isEnabled(this, ToolkitModules.APP_LOCK)
+                ? android.view.View.VISIBLE : android.view.View.GONE);
+        mCardAutoZoom.setVisibility(ToolkitModules.isEnabled(this, ToolkitModules.AUTO_ZOOM)
+                ? android.view.View.VISIBLE : android.view.View.GONE);
+        mCardQuota.setVisibility(hasData ? android.view.View.VISIBLE : android.view.View.GONE);
+        mCardSysToggle.setVisibility(hasSystem ? android.view.View.VISIBLE : android.view.View.GONE);
+        mCardHealth.setVisibility(hasSystem ? android.view.View.VISIBLE : android.view.View.GONE);
+
+        mEmptyStateCard.setVisibility(any ? android.view.View.GONE : android.view.View.VISIBLE);
+        mTabBar.setVisibility(any ? android.view.View.VISIBLE : android.view.View.GONE);
+
+        boolean[] tabVis = {hasControls, hasApps, hasData, hasSystem};
+        int firstVis = -1;
+        for (int i = 0; i < 4; i++) {
+            mTabButtons[i].setVisibility(tabVis[i] ? android.view.View.VISIBLE : android.view.View.GONE);
+            if (tabVis[i] && firstVis < 0) firstVis = i;
+        }
+        if (!any) {
+            mTabControls.setVisibility(android.view.View.GONE);
+            mTabApps.setVisibility(android.view.View.GONE);
+            mTabData.setVisibility(android.view.View.GONE);
+            mTabSystem.setVisibility(android.view.View.GONE);
+        } else if (mActiveTab < 0 || mActiveTab > 3 || !tabVis[mActiveTab]) {
+            selectTab(firstVis);
+        } else {
+            selectTab(mActiveTab);
+        }
+    }
+
+    private void showModulesDialog() {
+        final String[] labels = new String[ToolkitModules.ALL.length];
+        final boolean[] checked = new boolean[ToolkitModules.ALL.length];
+        final java.util.Set<String> selected = new java.util.LinkedHashSet<>(ToolkitModules.getEnabled(this));
+        for (int i = 0; i < ToolkitModules.ALL.length; i++) {
+            ToolkitModules.ModuleDef m = ToolkitModules.ALL[i];
+            labels[i] = m.label + "\n" + m.summary;
+            checked[i] = selected.contains(m.id);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Manage modules")
+                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> {
+                    String id = ToolkitModules.ALL[which].id;
+                    if (isChecked) selected.add(id); else selected.remove(id);
+                })
+                .setPositiveButton("Save", (d, w) -> {
+                    ToolkitModules.save(this, selected);
+                    notifyConfigChanged();
+                    applyModuleVisibility();
+                    refreshStatus();
+                })
+                .setNeutralButton("Presets…", (d, w) -> showPresetsDialog())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showPresetsDialog() {
+        String[] names = {
+                "Minimal (Rotate + Edge-Back)",
+                "F22 Essentials (no router)",
+                "All 9 features",
+                "All OFF (fresh state)"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Module presets")
+                .setItems(names, (d, which) -> {
+                    java.util.Set<String> next;
+                    if (which == 0) next = ToolkitModules.presetMinimal();
+                    else if (which == 1) next = ToolkitModules.presetEssentialsNoRouter();
+                    else if (which == 2) next = ToolkitModules.presetAll();
+                    else next = new java.util.LinkedHashSet<>();
+                    ToolkitModules.save(this, next);
+                    notifyConfigChanged();
+                    applyModuleVisibility();
+                    refreshStatus();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     @Override

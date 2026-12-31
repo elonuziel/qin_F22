@@ -62,27 +62,30 @@ Details: [01-dialer-messaging-call-recording.md](01-dialer-messaging-call-record
 
 ---
 
-## Step 3 — Rotate Button, Edge-Back, Corner Assistant & Speed Dial (`qin_gestures` v1.4)
+## Step 3 — F22 Toolkit (`qin_gestures` v2.1, Plug-and-Play Modules)
 
 - **Why:**
-  - DumberOS's `SystemUI.apk` compiles `NavigationBarControllerImpl.createNavigationBar(...)` to a no-op stub, which kills **all three** of: the tilt-to-rotate suggestion button, left/right edge-back gestures, and Launcher3 corner-assistant swipes.
-  - LineageOS Dialer also has no built-in number-key speed-dial UI.
-- **How to install:**
-  1. Download `qin_f22_gestures_rotate_edgeback_v1.4.zip` from **GitHub → Releases** (tag `gestures-v1.4`) — or build it with GitHub Actions / `scripts/build-local.ps1`.
-  2. Open **Magisk → Modules → Install from storage** and select the zip.
-  3. Reboot.
-- **First-time setup inside the *Qin Gestures* app:**
-  - Confirm status reads: `Service: Active`, `Modify settings: Granted`, `Edge monitor: Active (monitor)`.
-  - `service.sh` auto-enables the AccessibilityService (preserving existing services like Bitwarden and BankIdKeyService) and auto-grants `WRITE_SETTINGS` + `CALL_PHONE`.
-  - Configure:
-    - **Rotate button:** keep auto-rotate OFF; optionally enable `allow 180° upside-down` and adjust timeout.
-    - **Corner swipe → Assistant:** pick `Gemini overlay (KEYCODE_ASSIST)` (or Blue Line Console / Google Assistant / Aura).
-    - **Keypad long-press bindings:** add any physical key (presets or **Detect next physical key press…**) → app, assistant, contact, or phone number. (`Power` and `Volume` are never intercepted.)
-    - **Speed dial (`0–9`):** leave scope on **Home screen only** to avoid conflicts when typing digits in apps, and choose **Direct call** or **Open dialer**.
+  - DumberOS's `SystemUI.apk` compiles `NavigationBarControllerImpl.createNavigationBar(...)` to a no-op stub, which kills the tilt-to-rotate suggestion button, left/right edge-back gestures, and Launcher3 corner-assistant swipes.
+  - LineageOS Dialer also has no built-in number-key speed-dial UI, and Launcher3's protected apps lock can be bypassed via notifications/deep links.
+  - **Plug-and-play by design:** on a **brand-new install**, **all 9 modules start OFF** (zero sensors, overlays, router sync, or callbacks running). Upgrades from `v1.x`/`v2.0` auto-enable your previously configured modules.
+- **Which install order? (Pick the path that fits you)**
+  - **Option A — App-only (no root / no Magisk required):**
+    1. Install `QinGestures-v2.1.apk` from **GitHub → Releases** (`gestures-v2.1`).
+    2. Open **F22 Toolkit → Modules** (or **Apply preset…**) and enable only what you want.
+    3. Grant **Accessibility** (`F22 Toolkit Service`) and **Modify system settings**.
+    - Works without root: Tilt-to-Rotate, Edge-Back *(via fallback touch strips)*, Keypad Long-Press Bindings, Speed Dial, and App Lock *(without Launcher3 DB sync)*.
+    - Needs root daemon (`qin_edge_daemon`): zero-interference spy Edge-Back, Corner Swipe → Assistant, Per-App Auto Zoom-Out, Launcher3 sync, `[kernel]` cell fallback, and System Health dashboard/toggles.
+  - **Option B — Full setup with Magisk (recommended, either order works!):**
+    - **Magisk zip first (easiest):** flash `qin_f22_gestures_rotate_edgeback_v2.1.zip` in Magisk → reboot. It bundles the APK, auto-grants `WRITE_SETTINGS` / `CALL_PHONE` / `GET_USAGE_STATS` / `POST_NOTIFICATIONS`, enables Accessibility, and launches `qin_edge_daemon` on boot.
+    - **App first, Magisk later:** also works fine — install the APK anytime, then flash the zip later (same signing key, settings preserved) to add the root daemon & boot persistence.
+    - **Optional system-fix Magisk modules (flash independently in any order, reboot once):** `enable_doze` (`v1.3`), `hide_broken_sensors` (`v1.0`), `power_lock_in_call` (`services.jar` `v2.0`), `bpf_netmaps_fix` (`v2.0`), `los_dialer_messaging` (`v1.1`). None of them depend on `F22 Toolkit` being enabled.
+- **First-time setup inside *F22 Toolkit*:**
+  - Tap **Modules** (or **Apply preset…**: `Minimal (Rotate + Edge-Back)`, `F22 Essentials (no router)`, `All 9 features`).
+  - Unused tabs (and the `100 GB Data` Quick Settings tile when `WE826 Data Quota Sync` is off) disappear automatically.
+  - Confirm status reads: `Service: Active`, `Modify settings: Granted`, `Edge monitor: Active (monitor)` (when using Magisk).
 - **Verify:**
-  - Tilt phone with auto-rotate off → bottom-left rotate button appears.
-  - Swipe inward from left/right edge → navigates Back.
-  - Vertical scroll near edge → passes straight through to the app.
+  - With `Tilt-to-Rotate` + `Edge-Back` enabled: tilt phone with auto-rotate off → bottom-left rotate button appears; swipe inward from left/right edge → navigates Back; vertical scroll near edge passes straight through.
+  - With `System Health & Toggles` enabled: **System** tab shows live green/red status for all system patches, Doze whitelist (`microG` / `Etar`), `key_power_button_action`, and `mobile_data_always_on`.
   - Swipe diagonally up-inward from bottom corners → opens Assistant; straight-up center swipe → goes Home.
   - `adb shell su -c "dumpsys input"` shows both `[Gesture Monitor] edge-swipe` and `[Gesture Monitor] swipe-up`.
 - **Rollback:**

@@ -52,7 +52,13 @@ public final class QinGesturesService extends AccessibilityService {
     private DisplayManager mDm;
     private ConnectivityManager mCm;
     private ContentResolver mCr;
-    private final Runnable mWifiQuotaSyncRunnable = () -> DataQuotaManager.syncNow(this, false, null);
+    private boolean mWifiCallbackRegistered = false;
+    private boolean mRotateStarted = false;
+    private final Runnable mWifiQuotaSyncRunnable = () -> {
+        if (ToolkitModules.isEnabled(this, ToolkitModules.DATA_QUOTA)) {
+            DataQuotaManager.syncNow(this, false, null);
+        }
+    };
     private final ConnectivityManager.NetworkCallback mWifiCallback = new ConnectivityManager.NetworkCallback() {
         @Override
         public void onAvailable(Network network) {
@@ -108,12 +114,19 @@ public final class QinGesturesService extends AccessibilityService {
             if (Prefs.ACTION_PREVIEW_ROTATE.equals(action)) {
                 if (mRotationController != null) mRotationController.preview();
             } else if (Prefs.ACTION_CONFIG_CHANGED.equals(action)) {
-                if (mRotationController != null) mRotationController.onConfigChanged();
+                applyModuleRuntimeState();
+                if (mRotationController != null && mRotateStarted) mRotationController.onConfigChanged();
                 if (mAppLockController != null) mAppLockController.onConfigChanged();
                 reloadAutoZoomPackages();
-                updateAutoZoomForPackage(mForegroundPackage, true);
+                if (ToolkitModules.isEnabled(QinGesturesService.this, ToolkitModules.AUTO_ZOOM)) {
+                    updateAutoZoomForPackage(mForegroundPackage, true);
+                } else if (mAppliedAutoZoomDpi != 0) {
+                    mHandler.removeCallbacks(mResetAutoZoomRunnable);
+                    setAutoZoomDpi(0);
+                }
                 pushConfigAndFallback();
-                if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
+                if (ToolkitModules.isEnabled(QinGesturesService.this, ToolkitModules.APP_LOCK)
+                        && Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
                     sendDaemonLine("TRUST_SYNC");
                 }
             } else if (Prefs.ACTION_LAUNCH_CORNER_ASSIST.equals(action)) {
@@ -131,17 +144,23 @@ public final class QinGesturesService extends AccessibilityService {
                 updateEnvironment();
             } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                 updateEnvironment();
-                if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
+                if (ToolkitModules.isEnabled(QinGesturesService.this, ToolkitModules.APP_LOCK)
+                        && Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
                     sendDaemonLine("TRUST_SYNC");
                 }
             } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
                 updateEnvironment();
-                if (mAppLockController != null) mAppLockController.onUserPresent();
-                if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
-                    sendDaemonLine("TRUST_SYNC");
+                if (ToolkitModules.isEnabled(QinGesturesService.this, ToolkitModules.APP_LOCK)) {
+                    if (mAppLockController != null) mAppLockController.onUserPresent();
+                    if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
+                        sendDaemonLine("TRUST_SYNC");
+                    }
+                    sendDaemonLine("GET_TOP");
+                } else if (ToolkitModules.isEnabled(QinGesturesService.this, ToolkitModules.AUTO_ZOOM)) {
+                    sendDaemonLine("GET_TOP");
                 }
-                sendDaemonLine("GET_TOP");
-                if (DataQuotaManager.isOnWifi(QinGesturesService.this)) {
+                if (ToolkitModules.isEnabled(QinGesturesService.this, ToolkitModules.DATA_QUOTA)
+                        && DataQuotaManager.isOnWifi(QinGesturesService.this)) {
                     DataQuotaManager.syncNow(QinGesturesService.this, false, null);
                 }
             }
@@ -209,8 +228,6 @@ public final class QinGesturesService extends AccessibilityService {
         reloadAutoZoomPackages();
 
         mRotationController = new RotationButtonController(this);
-        mRotationController.start();
-
         mAppLockController = new AppLockController(this);
 
         mEdgeOverlay = new EdgeBackOverlay(this);
@@ -243,20 +260,58 @@ public final class QinGesturesService extends AccessibilityService {
         mDm.registerDisplayListener(mDisplayListener, mHandler);
 
         mCm = getSystemService(ConnectivityManager.class);
-        if (mCm != null) {
-            try {
-                NetworkRequest req = new NetworkRequest.Builder()
-                        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                        .build();
-                mCm.registerNetworkCallback(req, mWifiCallback);
-            } catch (Throwable ignored) {}
-        }
-
         startLoopbackServer();
         DataQuotaManager.setCellQueryRequester(cycle -> sendDaemonLine("CELL_QUERY " + cycle));
+        applyModuleRuntimeState();
         updateEnvironment();
-        if (DataQuotaManager.isOnWifi(this)) {
+        if (ToolkitModules.isEnabled(this, ToolkitModules.DATA_QUOTA)
+                && DataQuotaManager.isOnWifi(this)) {
             mHandler.postDelayed(mWifiQuotaSyncRunnable, 3000L);
+        }
+    }
+
+    private void applyModuleRuntimeState() {
+        // 1. Tilt-to-rotate sensor
+        boolean rotOn = ToolkitModules.isEnabled(this, ToolkitModules.ROTATE);
+        if (mRotationController != null) {
+            if (rotOn && !mRotateStarted) {
+                mRotationController.start();
+                mRotateStarted = true;
+            } else if (!rotOn && mRotateStarted) {
+                mRotationController.stop();
+                mRotateStarted = false;
+            }
+        }
+
+        // 2. WE826 Data Quota Wi-Fi callback + daemon cell poll
+        boolean quotaOn = ToolkitModules.isEnabled(this, ToolkitModules.DATA_QUOTA);
+        if (mCm != null) {
+            if (quotaOn && !mWifiCallbackRegistered) {
+                try {
+                    NetworkRequest req = new NetworkRequest.Builder()
+                            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                            .build();
+                    mCm.registerNetworkCallback(req, mWifiCallback);
+                    mWifiCallbackRegistered = true;
+                } catch (Throwable ignored) {}
+            } else if (!quotaOn && mWifiCallbackRegistered) {
+                mHandler.removeCallbacks(mWifiQuotaSyncRunnable);
+                try { mCm.unregisterNetworkCallback(mWifiCallback); } catch (Throwable ignored) {}
+                mWifiCallbackRegistered = false;
+            }
+        }
+        sendDaemonLine("CELL_POLL " + (quotaOn ? 1 : 0));
+
+        // 3. Auto-zoom density safety reset when disabled
+        if (!ToolkitModules.isEnabled(this, ToolkitModules.AUTO_ZOOM) && mAppliedAutoZoomDpi != 0) {
+            mHandler.removeCallbacks(mResetAutoZoomRunnable);
+            setAutoZoomDpi(0);
+        }
+
+        // 4. Key interception cleanup if both key modules are off
+        if (!ToolkitModules.isEnabled(this, ToolkitModules.KEY_BINDINGS)
+                && !ToolkitModules.isEnabled(this, ToolkitModules.SPEED_DIAL)) {
+            cancelHeldKey();
         }
     }
 
@@ -286,10 +341,12 @@ public final class QinGesturesService extends AccessibilityService {
             return;
         }
         mForegroundPackage = pkg;
-        if (mAppLockController != null) {
+        if (mAppLockController != null && ToolkitModules.isEnabled(this, ToolkitModules.APP_LOCK)) {
             mAppLockController.onForegroundPackage(pkg);
         }
-        updateAutoZoomForPackage(pkg, false);
+        if (ToolkitModules.isEnabled(this, ToolkitModules.AUTO_ZOOM)) {
+            updateAutoZoomForPackage(pkg, false);
+        }
     }
 
     @Override
@@ -347,7 +404,8 @@ public final class QinGesturesService extends AccessibilityService {
         String matchedTarget = null;
         boolean matchedSpeedDial = false;
 
-        if (Prefs.isAssistKeyEnabled(this)) {
+        if (ToolkitModules.isEnabled(this, ToolkitModules.KEY_BINDINGS)
+                && Prefs.isAssistKeyEnabled(this)) {
             Prefs.KeyBinding b = Prefs.findBindingForKey(this, keyCode);
             if (b != null) {
                 matchedTarget = b.target;
@@ -355,7 +413,9 @@ public final class QinGesturesService extends AccessibilityService {
         }
 
         // 2. Check number-key speed dial if no explicit key binding matched
-        if (matchedTarget == null && Prefs.isSpeedDialEnabled(this)) {
+        if (matchedTarget == null
+                && ToolkitModules.isEnabled(this, ToolkitModules.SPEED_DIAL)
+                && Prefs.isSpeedDialEnabled(this)) {
             int digit = Prefs.keyCodeToDigit(keyCode);
             if (digit >= 0 && isSpeedDialAllowedNow()) {
                 Prefs.SpeedDialEntry sd = Prefs.getSpeedDials(this).get(digit);
@@ -464,10 +524,14 @@ public final class QinGesturesService extends AccessibilityService {
         try { mCr.unregisterContentObserver(mSecureObserver); } catch (Throwable ignored) {}
         try { mDm.unregisterDisplayListener(mDisplayListener); } catch (Throwable ignored) {}
         mHandler.removeCallbacks(mWifiQuotaSyncRunnable);
-        if (mCm != null) {
+        if (mCm != null && mWifiCallbackRegistered) {
             try { mCm.unregisterNetworkCallback(mWifiCallback); } catch (Throwable ignored) {}
+            mWifiCallbackRegistered = false;
         }
-        if (mRotationController != null) mRotationController.stop();
+        if (mRotationController != null && mRotateStarted) {
+            mRotationController.stop();
+            mRotateStarted = false;
+        }
         if (mAppLockController != null) mAppLockController.destroy();
         if (mFallbackStrips != null) mFallbackStrips.detach();
         if (mEdgeOverlay != null) mEdgeOverlay.destroy();
@@ -555,7 +619,8 @@ public final class QinGesturesService extends AccessibilityService {
         int screenH = bounds.height();
         float density = getResources().getDisplayMetrics().density;
 
-        boolean edgeEnabled = Prefs.isEdgeBackEnabled(this);
+        boolean edgeEnabled = ToolkitModules.isEnabled(this, ToolkitModules.EDGE_BACK)
+                && Prefs.isEdgeBackEnabled(this);
         int baseEdgePx = Math.round(Prefs.getEdgeWidthDp(this) * density);
         float scaleL = Settings.Secure.getFloat(mCr, "back_gesture_inset_scale_left", 1.0f);
         float scaleR = Settings.Secure.getFloat(mCr, "back_gesture_inset_scale_right", 1.0f);
@@ -569,7 +634,8 @@ public final class QinGesturesService extends AccessibilityService {
         boolean unlocked = (mKm == null) || !mKm.isKeyguardLocked();
         int navMode = Settings.Secure.getInt(mCr, "navigation_mode", 2);
 
-        boolean cornerEnabled = Prefs.isCornerAssistEnabled(this)
+        boolean cornerEnabled = ToolkitModules.isEnabled(this, ToolkitModules.CORNER_ASSIST)
+                && Prefs.isCornerAssistEnabled(this)
                 && !Prefs.ASSIST_NONE.equals(Prefs.getCornerAssistant(this));
         int cornerSizePx = Math.round(Prefs.getCornerSizeDp(this) * density);
         int cornerThresholdPx = Math.round(38f * density);
@@ -643,13 +709,18 @@ public final class QinGesturesService extends AccessibilityService {
                 if (line.startsWith("HELLO ")) {
                     Prefs.daemonMode = line.substring(6).trim();
                     mHandler.post(() -> {
+                        boolean quotaOn = ToolkitModules.isEnabled(QinGesturesService.this, ToolkitModules.DATA_QUOTA);
+                        sendDaemonLine("CELL_POLL " + (quotaOn ? 1 : 0));
                         pushConfigAndFallback();
-                        if (Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
+                        if (ToolkitModules.isEnabled(QinGesturesService.this, ToolkitModules.APP_LOCK)
+                                && Prefs.isAppLockSyncLauncher3(QinGesturesService.this)) {
                             sendDaemonLine("TRUST_SYNC");
                         }
-                        int rd = Prefs.get(QinGesturesService.this)
-                                .getInt(Prefs.KEY_QUOTA_RESET_DAY, Prefs.DEFAULT_QUOTA_RESET_DAY);
-                        sendDaemonLine("CELL_QUERY " + DataQuotaManager.currentCycle(rd).startDate);
+                        if (quotaOn) {
+                            int rd = Prefs.get(QinGesturesService.this)
+                                    .getInt(Prefs.KEY_QUOTA_RESET_DAY, Prefs.DEFAULT_QUOTA_RESET_DAY);
+                            sendDaemonLine("CELL_QUERY " + DataQuotaManager.currentCycle(rd).startDate);
+                        }
                     });
                 } else if (line.startsWith("CELL ")) {
                     String[] p = line.split(" ");

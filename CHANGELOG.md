@@ -4,6 +4,17 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2026-12-31 — F22 Toolkit `v2.1` (Plug-and-Play Modules, All OFF on Fresh Install)
+- **Added `ToolkitModules.java` registry** turning all **9** features into independent plug-and-play modules (`rotate`, `edge_back`, `corner_assist`, `key_bindings`, `speed_dial`, `app_lock`, `auto_zoom`, `data_quota`, `system_health`) with `clearData()` support and clean file isolation for permanent removal later.
+- **Defaults:**
+  - **Fresh install (empty prefs):** **all 9 modules start OFF** (empty-state welcome card with **Choose modules…** and **Apply preset…**: `Minimal (Rotate + Edge-Back)`, `F22 Essentials (no router)`, `All 9 features`, `All OFF`).
+  - **Upgrade from `v1.x`/`v2.0` (existing prefs present):** one-time automatic migration enables all 9 modules so nothing disappears on your phone.
+- **True runtime detach (zero overhead when off):**
+  - `QinGesturesService` starts/stops `RotationButtonController`, registers/unregisters `ConnectivityManager.NetworkCallback`, sends `CELL_POLL <0|1>` to `EdgeSwipeDaemon` (added opt-in `sCellPollEnabled=false`, `sEdgeEnabled=false`, `sCornerEnabled=false` defaults), resets `auto_zoom` density to `320 dpi`, skips `TRUST_SYNC`/`GET_TOP`, and disables/enables `QuotaTileService` via `PackageManager.setComponentEnabledSetting()`.
+  - `MainActivity` adds a **Modules** button in the header and auto-hides empty cards and tabs (e.g., removing `WE826 Data Quota Sync` removes the entire **Data** tab and QS tile).
+- **Updated [docs/00-install-guide.md](docs/00-install-guide.md)** with clear App-only vs. Magisk-first vs. App-first-then-Magisk install paths and optional system-fix module order.
+- Bumped `AndroidManifest.xml` (`versionCode=11`, `versionName=2.1`) and `magisk_modules/qin_gestures/module.prop` (`v2.1`, `versionCode=210`).
+
 ## 2026-12-31 — F22 Toolkit `v2.0` (Rebrand, 4-Tab UI, System Health Dashboard) & Unified `services.jar` `v2.0`
 - **Phase 1 — Hygiene & Eliminated Live `services.jar` Drift:**
   - Added `.gitattributes` enforcing `eol=lf` on `*.sh`, `update-binary`, `*.prop`, `*.py`, `*.yml`/`*.yaml`, `*.java`, and `*.xml`.
