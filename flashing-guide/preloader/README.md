@@ -19,6 +19,12 @@ Passing this file via `--preloader` loads the RAM timing table into temporary me
 
 > **Safety Note:** Using `--preloader` with `printgpt`, `r`, `rl`, or `w` does **not** overwrite the preloader on your phone. It is only loaded into RAM for the active BROM session.
 
+## Source & Attribution
+
+- **Community Source:** [Mitmachim Top (מתמחים טופ) — Topic 60327 ("מדריך | תיקון F22 PRO מהארד בריק 64 גיגה")](https://mitmachim.top/topic/60327)
+- This file is an unmodified OEM MediaTek preloader binary for the **64 GB Duoqin F22 Pro (`MT6768 / MT6769`)**.
+- Users with **32 GB units** or different eMMC/DRAM hardware revisions who encounter `Emi data NOT accepted` should check the linked Mitmachim Top forum threads for a preloader matching their specific hardware variant.
+
 ## Verify Integrity (PowerShell)
 
 ```powershell
