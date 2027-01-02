@@ -44,6 +44,8 @@ public final class SystemHealthHelper {
         public final boolean dozeDeepEnabled;
         public final boolean incall2Rows;
         public final boolean wifiMacRand;
+        public final boolean alertSpeechMuted;
+        public final boolean alertSpeechPersist;
         public final int powerButtonAction; // 0=lock, 1=home, -1=unknown
         public final int mobileDataAlwaysOn; // 0=off, 1=on, -1=unknown
         public final boolean gmsWhitelisted;
@@ -55,6 +57,7 @@ public final class SystemHealthHelper {
         public Snapshot(boolean valid, String connectivitySha, String servicesSha,
                         String sensorsSha, String audioPolicySha, boolean dozeOverlayHidden,
                         boolean dozeDeepEnabled, boolean incall2Rows, boolean wifiMacRand,
+                        boolean alertSpeechMuted, boolean alertSpeechPersist,
                         int powerButtonAction, int mobileDataAlwaysOn, boolean gmsWhitelisted,
                         boolean etarInstalled, boolean etarWhitelisted,
                         Map<String, String> magiskModules, long checkedAtMs) {
@@ -67,6 +70,8 @@ public final class SystemHealthHelper {
             this.dozeDeepEnabled = dozeDeepEnabled;
             this.incall2Rows = incall2Rows;
             this.wifiMacRand = wifiMacRand;
+            this.alertSpeechMuted = alertSpeechMuted;
+            this.alertSpeechPersist = alertSpeechPersist;
             this.powerButtonAction = powerButtonAction;
             this.mobileDataAlwaysOn = mobileDataAlwaysOn;
             this.gmsWhitelisted = gmsWhitelisted;
@@ -85,7 +90,7 @@ public final class SystemHealthHelper {
     }
 
     private static volatile Snapshot sSnapshot = new Snapshot(
-            false, "", "", "", "", false, false, false, false, -1, -1, false, false, false,
+            false, "", "", "", "", false, false, false, false, false, false, -1, -1, false, false, false,
             Collections.emptyMap(), 0L);
 
     private SystemHealthHelper() {}
@@ -117,6 +122,8 @@ public final class SystemHealthHelper {
                     o.optBoolean("dozeDeep", false),
                     o.optBoolean("incall2", false),
                     o.optBoolean("wifiMacRand", false),
+                    o.optBoolean("cbSpeechMuted", false),
+                    o.optBoolean("cbSpeechPersist", false),
                     o.optInt("pwrAct", -1),
                     o.optInt("mobOn", -1),
                     o.optBoolean("gmsWl", false),

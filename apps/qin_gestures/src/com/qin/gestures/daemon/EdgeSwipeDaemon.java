@@ -216,6 +216,15 @@ public final class EdgeSwipeDaemon {
                                 sendHealthSnapshot();
                             }, "QinDozeWl").start();
                         }
+                    } else if (line.startsWith("SET_ALERT_SPEECH_MUTE ")) {
+                        final String v = line.substring(22).trim();
+                        if ("0".equals(v) || "1".equals(v)) {
+                            final boolean mute = "1".equals(v);
+                            new Thread(() -> {
+                                setAlertSpeechMute(mute);
+                                sendHealthSnapshot();
+                            }, "QinSetCbSpeech").start();
+                        }
                     } else if (line.startsWith("SET_MAGISK_MODULE ")) {
                         final String[] parts = line.substring(18).trim().split("\\s+");
                         if (parts.length == 2 && isManagedMagiskModule(parts[0])
@@ -300,6 +309,20 @@ public final class EdgeSwipeDaemon {
                     && wifiOvOut.contains("com.qin.wifi.macrand.overlay")
                     && "true".equalsIgnoreCase(wifiLookup);
 
+            String cbShowLookup = runReadOutput(new String[]{
+                    "/system/bin/cmd", "overlay", "lookup",
+                    "com.android.cellbroadcastreceiver.module",
+                    "com.android.cellbroadcastreceiver.module:bool/show_alert_speech_setting"
+            }).trim();
+            String cbDefLookup = runReadOutput(new String[]{
+                    "/system/bin/cmd", "overlay", "lookup",
+                    "com.android.cellbroadcastreceiver.module",
+                    "com.android.cellbroadcastreceiver.module:bool/enable_alert_speech_default"
+            }).trim();
+            boolean cbSpeechMuted = "true".equalsIgnoreCase(cbShowLookup)
+                    && "false".equalsIgnoreCase(cbDefLookup);
+            boolean cbSpeechPersist = new File("/data/adb/service.d/disable_cb_alert_speech.sh").exists();
+
             org.json.JSONObject mods = new org.json.JSONObject();
             for (String id : MANAGED_MAGISK_MODULES) {
                 File modDir = new File("/data/adb/modules/" + id);
@@ -347,6 +370,8 @@ public final class EdgeSwipeDaemon {
             obj.put("dozeDeep", dozeDeep);
             obj.put("incall2", incall2);
             obj.put("wifiMacRand", wifiMacRand);
+            obj.put("cbSpeechMuted", cbSpeechMuted);
+            obj.put("cbSpeechPersist", cbSpeechPersist);
             obj.put("mods", mods);
             obj.put("pwrAct", pwrAct);
             obj.put("mobOn", mobOn);
@@ -355,6 +380,61 @@ public final class EdgeSwipeDaemon {
             obj.put("etarWl", etarWl);
             sendLine("HEALTH " + obj.toString());
         } catch (Throwable ignored) {}
+    }
+
+    private static void setAlertSpeechMute(boolean mute) {
+        final String pkg = "com.android.cellbroadcastreceiver.module";
+        final String target = "CellBroadcastCustomization";
+        final String scriptPath = "/data/adb/service.d/disable_cb_alert_speech.sh";
+        if (mute) {
+            runSilent(new String[]{
+                    "/system/bin/cmd", "overlay", "fabricate",
+                    "--target", pkg, "--target-name", target,
+                    "--name", "cb_show_alert_speech_setting",
+                    pkg + ":bool/show_alert_speech_setting", "0x12", "1"
+            });
+            runSilent(new String[]{
+                    "/system/bin/cmd", "overlay", "fabricate",
+                    "--target", pkg, "--target-name", target,
+                    "--name", "cb_enable_alert_speech_default",
+                    pkg + ":bool/enable_alert_speech_default", "0x12", "0"
+            });
+            runSilent(new String[]{"/system/bin/cmd", "overlay", "enable", "--user", "0", "com.android.shell:cb_show_alert_speech_setting"});
+            runSilent(new String[]{"/system/bin/cmd", "overlay", "enable", "--user", "0", "com.android.shell:cb_enable_alert_speech_default"});
+            String pref = "/data/user_de/0/" + pkg + "/shared_prefs/" + pkg + "_preferences.xml";
+            runSilent(new String[]{"/system/bin/sed", "-i",
+                    "s|<boolean name=\"enable_alert_speech\" value=\"true\" />|<boolean name=\"enable_alert_speech\" value=\"false\" />|",
+                    pref});
+            try {
+                File f = new File(scriptPath);
+                f.getParentFile().mkdirs();
+                String script = "#!/system/bin/sh\n"
+                        + "while [ \"$(getprop sys.boot_completed)\" != \"1\" ]; do\n"
+                        + "    sleep 2\n"
+                        + "done\n"
+                        + "sleep 5\n"
+                        + "PKG=\"" + pkg + "\"\n"
+                        + "TARGET=\"" + target + "\"\n"
+                        + "if ! cmd overlay list \"$PKG\" 2>/dev/null | grep -q \"cb_show_alert_speech_setting\"; then\n"
+                        + "    cmd overlay fabricate --target \"$PKG\" --target-name \"$TARGET\" --name cb_show_alert_speech_setting \"$PKG:bool/show_alert_speech_setting\" 0x12 1\n"
+                        + "fi\n"
+                        + "if ! cmd overlay list \"$PKG\" 2>/dev/null | grep -q \"cb_enable_alert_speech_default\"; then\n"
+                        + "    cmd overlay fabricate --target \"$PKG\" --target-name \"$TARGET\" --name cb_enable_alert_speech_default \"$PKG:bool/enable_alert_speech_default\" 0x12 0\n"
+                        + "fi\n"
+                        + "cmd overlay enable --user 0 com.android.shell:cb_show_alert_speech_setting\n"
+                        + "cmd overlay enable --user 0 com.android.shell:cb_enable_alert_speech_default\n"
+                        + "am force-stop \"$PKG\" 2>/dev/null || true\n";
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(f)) {
+                    fos.write(script.getBytes(StandardCharsets.UTF_8));
+                }
+                runSilent(new String[]{"/system/bin/chmod", "755", scriptPath});
+            } catch (Throwable ignored) {}
+        } else {
+            new File(scriptPath).delete();
+            runSilent(new String[]{"/system/bin/cmd", "overlay", "disable", "--user", "0", "com.android.shell:cb_show_alert_speech_setting"});
+            runSilent(new String[]{"/system/bin/cmd", "overlay", "disable", "--user", "0", "com.android.shell:cb_enable_alert_speech_default"});
+        }
+        runSilent(new String[]{"/system/bin/am", "force-stop", pkg});
     }
 
     private static String sha256Prefix(String path) {

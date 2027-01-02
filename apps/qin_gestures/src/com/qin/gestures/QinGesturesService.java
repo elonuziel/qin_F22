@@ -198,6 +198,9 @@ public final class QinGesturesService extends AccessibilityService {
                 if (id != null && !id.trim().isEmpty()) {
                     sendDaemonLine("SET_MAGISK_MODULE " + id.trim() + " " + (en ? "1" : "0"));
                 }
+            } else if (Prefs.ACTION_SET_ALERT_SPEECH_MUTE.equals(action)) {
+                boolean mute = intent.getBooleanExtra(Prefs.EXTRA_ENABLED_BOOL, false);
+                sendDaemonLine("SET_ALERT_SPEECH_MUTE " + (mute ? "1" : "0"));
             }
         }
     };
@@ -259,6 +262,7 @@ public final class QinGesturesService extends AccessibilityService {
         internalFilter.addAction(Prefs.ACTION_SET_MOBILE_ALWAYS_ON);
         internalFilter.addAction(Prefs.ACTION_DOZE_ALLOW_PKG);
         internalFilter.addAction(Prefs.ACTION_SET_MAGISK_MODULE);
+        internalFilter.addAction(Prefs.ACTION_SET_ALERT_SPEECH_MUTE);
         registerReceiver(mInternalReceiver, internalFilter, Context.RECEIVER_NOT_EXPORTED);
 
         mCr.registerContentObserver(Settings.Secure.getUriFor("navigation_mode"), false, mSecureObserver);

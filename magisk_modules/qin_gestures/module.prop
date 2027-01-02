@@ -1,6 +1,6 @@
 id=qin_gestures
 name=F22 Toolkit (Plug-and-Play Modules)
-version=v2.7
-versionCode=270
+version=v2.8
+versionCode=280
 author=local
 description=For Qin F22 Pro (DumberOS 21): modular plug-and-play toolkit (all modules OFF by default on fresh install; clearly tags [Needs Magisk] vs optional/no-root features in-app). Pick only what you want: tilt-to-rotate, edge-back, corner assistant, keypad bindings, speed dial, OS-wide Protected App Lock, per-app auto zoom-out, optional WE826 100 GB quota sync + QS tile, and live System Health dashboard + quick toggles.

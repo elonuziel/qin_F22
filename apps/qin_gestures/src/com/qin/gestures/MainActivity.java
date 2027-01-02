@@ -147,7 +147,7 @@ public final class MainActivity extends Activity {
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = makeText("F22 Toolkit", 18, true);
         nameRow.addView(title);
-        TextView verBadge = makeBadge("v2.7", mT.accent, mT.accentSoft);
+        TextView verBadge = makeBadge("v2.8", mT.accent, mT.accentSoft);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vlp.setMargins(dp(6), 0, 0, 0);
@@ -1296,6 +1296,17 @@ public final class MainActivity extends Activity {
         addHealthToggleRow(SystemHealthHelper.MOD_WIFI_MAC_RAND, "wifi_mac_rand",
                 s.wifiMacRand ? "v1.0 OK" : "Off",
                 s.wifiMacRand ? 0 : 1, s);
+        addHealthActionSwitchRow("Emergency alert TTS",
+                s.alertSpeechMuted ? (s.alertSpeechPersist ? "Muted · persist" : "Muted") : "Speaking",
+                s.alertSpeechMuted ? 0 : 1,
+                s.alertSpeechMuted,
+                (btn, checked) -> {
+                    Intent it = new Intent(Prefs.ACTION_SET_ALERT_SPEECH_MUTE).setPackage(getPackageName());
+                    it.putExtra(Prefs.EXTRA_ENABLED_BOOL, checked);
+                    sendBroadcast(it);
+                    mHandler.postDelayed(this::refreshHealthCard, 900);
+                    mHandler.postDelayed(this::refreshHealthCard, 2200);
+                });
 
         String meta = "Checked " + DataQuotaManager.fmtAgo(s.checkedAtMs);
         if (mHealthRebootPending) {
@@ -1363,6 +1374,52 @@ public final class MainActivity extends Activity {
             });
             row.addView(sw);
         }
+
+        mHealthRows.addView(row);
+    }
+
+    private void addHealthActionSwitchRow(String name, String badgeText, int level,
+                                          boolean checked, android.widget.CompoundButton.OnCheckedChangeListener listener) {
+        if (mHealthRows.getChildCount() > 0) {
+            mHealthRows.addView(makeDivider());
+        }
+        int fg = level == 0 ? mT.ok : (level == 1 ? mT.warn : mT.bad);
+        int bg = level == 0 ? mT.okSoft : (level == 1 ? mT.warnSoft : mT.badSoft);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        left.setLayoutParams(llp);
+
+        TextView tv = new TextView(this);
+        tv.setText(name);
+        tv.setTextSize(10.5f);
+        tv.setTextColor(mT.textPrimary);
+        left.addView(tv);
+
+        TextView badge = makeBadge(badgeText, fg, bg);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(2);
+        badge.setLayoutParams(blp);
+        left.addView(badge);
+
+        row.addView(left);
+
+        Switch sw = new Switch(this);
+        sw.setChecked(checked);
+        sw.setShowText(false);
+        sw.setOnCheckedChangeListener((b, isChecked) -> {
+            if (mSuppressToggleCb) return;
+            listener.onCheckedChanged(b, isChecked);
+        });
+        row.addView(sw);
 
         mHealthRows.addView(row);
     }

@@ -30,6 +30,7 @@ public final class Prefs {
     public static final String ACTION_SET_MOBILE_ALWAYS_ON = "com.qin.gestures.ACTION_SET_MOBILE_ALWAYS_ON";
     public static final String ACTION_DOZE_ALLOW_PKG = "com.qin.gestures.ACTION_DOZE_ALLOW_PKG";
     public static final String ACTION_SET_MAGISK_MODULE = "com.qin.gestures.ACTION_SET_MAGISK_MODULE";
+    public static final String ACTION_SET_ALERT_SPEECH_MUTE = "com.qin.gestures.ACTION_SET_ALERT_SPEECH_MUTE";
     public static final String EXTRA_KEY_CODE = "key_code";
     public static final String EXTRA_VALUE_INT = "value_int";
     public static final String EXTRA_MODULE_ID = "module_id";
