@@ -4,6 +4,21 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2027-01-02 — Automated DumberOS ROM Compatibility Checker + Repo Reorganization
+- Added [`.github/workflows/check-dumberos-update.yml`](.github/workflows/check-dumberos-update.yml) (monthly cron `0 6 1 * *` + manual `workflow_dispatch`) and [`scripts/check_gsi_compat.py`](scripts/check_gsi_compat.py).
+  - Resolves the latest `vanilla31-signed.img.gz` from `DumberOS/dumberos_build`, extracts key files offline with `debugfs`, compares SHA-256 hashes against the `20261215` baseline (`libaudiopolicymanagerdefault.so`, `services.jar`, `Dialer.apk`, `messaging.apk`, `TrebleDisableAutoPowerModes.apk`, `com.android.tethering.capex` + inner `service-connectivity.jar` & `libnetworkstats.so`, `SystemUI.apk`), checks `ro.build.version.sdk`, `DumbdroidUpdater.apk`, and `CellBroadcastApp.apk`.
+  - Posts a Markdown report as a GitHub Step Summary, uploads Markdown/JSON artifacts, and opens/updates a `[ROM Compat] <tag> (vanilla31)` GitHub Issue labeled `rom-compat`.
+- Unpacked Windows flashing guide into `flashing-guide/` (with verified preloader attributed to Mitmachim Top topic 60327), removed `docs/04-flashing-and-backups.md` and redundant local backups/clones, and updated `docs/backup-manifest.md` (`70 files`, verified OK).
+
+## 2027-01-02 — F22 Toolkit `v2.9` (Plain-English System Fixes Health UI)
+- Replaced technical names (`bpf_netmaps_fix`, `services.jar`, etc.) with plain-English titles, 1-line descriptions, and clearer status badges (`Active (v2.0)`, `Outdated (v1.0)`, `Not active`, `Turned off · reboot`, `Not installed`) in `MainActivity.java`.
+- Added card subtitle explaining that module switches require a reboot while emergency alert voice applies immediately.
+- Bumped `AndroidManifest.xml` (`versionCode=19`, `versionName=2.9`), `MainActivity.java` header badge (`v2.9`), `magisk_modules/qin_gestures/module.prop` (`v2.9`, `versionCode=290`), and `README.md`.
+- **Verified (CI run `53317787769` in `23 s`):**
+  - `QinGestures-v2.9.apk` (`103,144` B, SHA-256 `297f7100e293ed8ffcfa36b54861fe8942a869692efe1956d2030e419d7c1b8e`)
+  - `qin_f22_gestures_rotate_edgeback_v2.9.zip` (`102,688` B, SHA-256 `413c9daa8fac476621df6ccf02f1b655f74f7b198614b401c6b9fd9376fb44f2`).
+  - Installed live on `192.168.1.180:5555` (`adb install -r`: `Success`; updated `/data/adb/modules/qin_gestures/`).
+
 ## 2027-01-02 — F22 Toolkit `v2.8` (Emergency Alert TTS Health Row + Live Toggle)
 - Added **Emergency alert TTS** live health row & ON/OFF `Switch` in **System Fixes Health** (below `wifi_mac_rand`):
   - Badges: **`Muted · persist`** (green) when both fabricated RROs (`show_alert_speech_setting=true`, `enable_alert_speech_default=false`) and `/data/adb/service.d/disable_cb_alert_speech.sh` are active, **`Muted`** if active without persistence, or **`Speaking`** (amber) if unmuted.

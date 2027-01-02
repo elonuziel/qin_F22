@@ -1,0 +1,128 @@
+name: Check DumberOS ROM Compatibility
+
+on:
+  schedule:
+    # 1st of every month at 06:00 UTC
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Specific DumberOS/dumberos_build tag to check (blank = latest)"
+        required: false
+        type: string
+      force:
+        description: "Re-run even if an issue for this tag already exists"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check-rom:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve target DumberOS release
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+            REL_JSON=$(gh api "repos/DumberOS/dumberos_build/releases/tags/${TAG}")
+          else
+            REL_JSON=$(gh api "repos/DumberOS/dumberos_build/releases/latest")
+            TAG=$(echo "$REL_JSON" | jq -r '.tag_name')
+          fi
+
+          ASSET_URL=$(echo "$REL_JSON" | jq -r '.assets[] | select(.name | test("vanilla31-signed\\.img\\.gz$")) | .browser_download_url' | head -n1)
+          ASSET_NAME=$(echo "$REL_JSON" | jq -r '.assets[] | select(.name | test("vanilla31-signed\\.img\\.gz$")) | .name' | head -n1)
+
+          if [ -z "$ASSET_URL" ]; then
+            echo "ERROR: No vanilla31-signed.img.gz asset found for tag ${TAG}"
+            exit 1
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "asset_url=${ASSET_URL}" >> "$GITHUB_OUTPUT"
+          echo "asset_name=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Resolved: ${TAG} -> ${ASSET_NAME}"
+
+          # Skip if already reported (unless force=true)
+          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --label "rom-compat" --search "\"[ROM Compat] ${TAG}\" in:title" --state all --json number --jq '.[0].number // empty' || true)
+          if [ -n "$EXISTING" ] && [ "${FORCE}" != "true" ]; then
+            echo "Already reported in issue #${EXISTING}; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "existing_issue=${EXISTING}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download and decompress GSI image
+        if: steps.rel.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rom"
+          curl -fSL "${{ steps.rel.outputs.asset_url }}" -o "$RUNNER_TEMP/rom/${{ steps.rel.outputs.asset_name }}"
+          ls -lh "$RUNNER_TEMP/rom/${{ steps.rel.outputs.asset_name }}"
+          gzip -dc "$RUNNER_TEMP/rom/${{ steps.rel.outputs.asset_name }}" > "$RUNNER_TEMP/rom/system.img"
+          rm -f "$RUNNER_TEMP/rom/${{ steps.rel.outputs.asset_name }}"
+          ls -lh "$RUNNER_TEMP/rom/system.img"
+
+      - name: Ensure e2fsprogs (debugfs) is installed
+        if: steps.rel.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          if ! command -v debugfs >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq e2fsprogs
+          fi
+          debugfs -V || true
+
+      - name: Run offline compatibility checks
+        if: steps.rel.outputs.skip == 'false'
+        id: check
+        run: |
+          set +e
+          python3 scripts/check_gsi_compat.py \
+            --image "$RUNNER_TEMP/rom/system.img" \
+            --tag "${{ steps.rel.outputs.tag }}" \
+            --markdown-out "$RUNNER_TEMP/rom_compat_report.md" \
+            --json-out "$RUNNER_TEMP/rom_compat_report.json"
+          CODE=$?
+          set -e
+          echo "exit_code=${CODE}" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/rom_compat_report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload compatibility report artifact
+        if: steps.rel.outputs.skip == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dumberos-compat-${{ steps.rel.outputs.tag }}
+          path: |
+            ${{ runner.temp }}/rom_compat_report.md
+            ${{ runner.temp }}/rom_compat_report.json
+
+      - name: Create or update GitHub Issue with report
+        if: steps.rel.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+          EXISTING: ${{ steps.rel.outputs.existing_issue }}
+        run: |
+          set -euo pipefail
+          gh label create "rom-compat" --repo "${GITHUB_REPOSITORY}" --color "0E8A16" --description "Automated DumberOS ROM compatibility check" --force
+          TITLE="[ROM Compat] ${TAG} (vanilla31)"
+          if [ -n "${EXISTING}" ]; then
+            gh issue comment "${EXISTING}" --repo "${GITHUB_REPOSITORY}" --body-file "$RUNNER_TEMP/rom_compat_report.md"
+          else
+            gh issue create --repo "${GITHUB_REPOSITORY}" --label "rom-compat" --title "${TITLE}" --body-file "$RUNNER_TEMP/rom_compat_report.md"
+          fi
