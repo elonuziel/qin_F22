@@ -1,6 +1,6 @@
 # Local Cloud Backup Manifest
 
-Exact file-by-file inventory (metadata and SHA-256 checksums only — **no** file contents or personal data) of the gitignored `_local_cloud_backup/` folder.
+Exact file-by-file inventory (metadata and SHA-256 checksums only â€” **no** file contents or personal data) of the gitignored `_local_cloud_backup/` folder.
 
 > [!IMPORTANT]
 > Git ignores `_local_cloud_backup/` so it cannot automatically tell whether you uploaded it. Update the checklist below once you copy it to your private cloud or external drive.
@@ -21,7 +21,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-backup.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\verify-backup.ps1 -CheckHash
 ```
 
-## File Inventory (79 files, 13.04 GiB / 14,005,893,076 bytes)
+## File Inventory (70 files, 11.08 GiB / 11,897,232,739 bytes)
 
 | Path (relative to `_local_cloud_backup/`) | Size (bytes) | SHA-256 |
 | --- | ---: | --- |
@@ -32,9 +32,6 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-backup.ps1 -CheckHash
 | `backups/dialer_messaging/SpeechVol_AudioParam.xml.orig` | 4,325 | `05a08230e8021276baecddc7d50e9d47055519fd45e6eb34f486209434215096` |
 | `backups/dialer_messaging/system_Dialer/Dialer.apk` | 27,277,251 | `908e5a3d6056908da53a2ff012b2df74131bc412db497d361f6e86a696d1b95b` |
 | `backups/dialer_messaging/system_messaging/messaging.apk` | 36,829,031 | `e7edb3190e6d849b9451ad4493582934fb6fff3276402ed45118ee7ab95cfd37` |
-| `installing_dumb/dumber_os-20261215-gapps31-signed.img.gz` | 1,076,315,232 | `16ba131e78f0b0c6c412964c83a0d65b5e8be349ee6fa2d32265df12a5310b4a` |
-| `installing_dumb/dumber_os-20261215-vanilla31-signed.img.gz` | 1,013,426,532 | `0bd3741c772688ad40ee23ea764f4e7d66d1935a1095507a0bcd075a94715d15` |
-| `installing_dumb/UsbDk_1.0.22_x64.msi` | 6,348,800 | `91f6f695e1e13c656024e6d3b55620bf08d8835ef05ee0496935ba6bb62466a5` |
 | `keys/debug.keystore` | 2,138 | `b40c3c609809c4ef9033538f84501e95dfd8e0205bdd8dcc0e9c840d6f6a3ee7` |
 | `mtk_backup/.state` | 364 | `5f334e0038a4353eb36d82f1b9df34f2e512e7f18647c3c4e31dd6e142e944b5` |
 | `mtk_backup/dumber_os-20261215-vanilla31-signed.img` | 2,215,886,848 | `f704e13834d9fab64119074271d2836cb4d03456ac8ad298d1aa04f7abccb7f9` |
@@ -97,10 +94,4 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-backup.ps1 -CheckHash
 | `prebuilt/los_dialer_messaging/libaudiopolicymanagerdefault.so` | 676,368 | `557e2762b5658a6c46006622e94fd9170e754cd6923e525d99563120107edd54` |
 | `prebuilt/los_dialer_messaging/messaging.apk` | 11,278,908 | `6bb3af12af0a9412a518cfe261411dd346e6869e9dd0e2edcb9bf74ab9c4c7da` |
 | `prebuilt/qin_gestures/QinGestures.apk` | 57,910 | `be10c3f8f07b661140fb2a606a16e48b9907ae01132080e08eeeac853ce1c2fb` |
-| `releases/qin_f22_gestures_rotate_edgeback_v1.0.zip` | 44,256 | `b03841a2c6e2a129b5e00ee814a5e7e92a8f77a20b98488d418c09abd69b26c2` |
-| `releases/qin_f22_gestures_rotate_edgeback_v1.1.zip` | 52,442 | `e3498e21efdce11cc62ccafa90f648194fecbe73993b222a5e83c89bb88b5fa6` |
-| `releases/qin_f22_gestures_rotate_edgeback_v1.2.zip` | 52,441 | `df001ced681fcdbe3b7ea4e92ad780fbd34706a72e5681ef8d812cece4f6b606` |
-| `releases/qin_f22_gestures_rotate_edgeback_v1.3.zip` | 52,442 | `626864fc9bf6a07e6c43d7c6be44785ada2934acf7ecbfed17a3411cb105322b` |
-| `releases/qin_f22_gestures_rotate_edgeback_v1.4.zip` | 60,660 | `ee372c268daed1bce2945158f966856120cd65009d80b83abe91e095e23f2bc5` |
-| `releases/qin_f22_los_dialer_callrec_speaker_fix_v1.0.zip` | 12,307,532 | `26a432d808e5d84d9b11215b9981c19ce1bc1daf0defd630745295caeaa92fad` |
 | `releases/qin_f22_los_dialer_callrec_speaker_fix_v1.1.zip` | 12,584,781 | `0bfcaaca8aded28bb731a7dc7771bc061f8e7cdab8e0e294462cae9ab114cd73` |

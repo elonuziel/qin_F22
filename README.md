@@ -40,6 +40,13 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   ├── check-gsi-compat.ps1           # Offline compatibility checker for newer DumberOS GSI images (.img/.img.gz)
 │   ├── build_bpf_doze_allow.py        # Builds 2 KB static ARM64 bpf_doze_allow ELF for enable_doze v1.3
 │   └── build-local.ps1                # Local Windows builder/packager (POSIX zip paths)
+├── flashing-guide/                    # Part 1: Windows backup, BROM & DumberOS flashing guide + verified preloader
+│   ├── README.md
+│   ├── LICENSE
+│   ├── THIRD_PARTY_NOTICES.md
+│   ├── docs/                          # PARTITION_REFERENCE, POST_INSTALL, TROUBLESHOOTING
+│   ├── preloader/                     # Verified preloader_agn_1244ro_mt6769s_mx6432.bin + SHA256SUMS.txt
+│   └── scripts/                       # check_vbmeta.py, flash_helper.ps1, make_misc_flag.py, verify_backup.py
 ├── docs/
 │   ├── 00-install-guide.md            # Start here: step-by-step install, why, verify & rollback
 │   ├── 01-dialer-messaging-call-recording.md
@@ -49,7 +56,6 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   │   ├── openwrt_before_20261221.txt
 │   │   ├── rollback.sh
 │   │   └── snapshots/
-│   ├── 04-flashing-and-backups.md
 │   ├── 05-hide-broken-sensors.md
 │   ├── 06-bpf-netmaps-stats-bug.md    # BpfNetMaps EINVAL (22) root cause + Step A/B resolution log
 │   ├── 07-rom-update-checklist.md     # Checklist for verifying modules after a new ROM/GSI update
@@ -75,7 +81,8 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 
 ## Quick Start
 
-- **Installing on a phone?** Follow the step-by-step guide: **[docs/00-install-guide.md](docs/00-install-guide.md)** (covers *what*, *why*, *how*, verification, and rollback in order).
+- **Backing up stock ROM / flashing DumberOS from scratch (Part 1)?** Follow **[flashing-guide/README.md](flashing-guide/README.md)** (includes verified preloader, BROM/fastbootd steps, and Windows scripts).
+- **Installing fixes & modules on an already-flashed phone (Part 2)?** Follow the step-by-step guide: **[docs/00-install-guide.md](docs/00-install-guide.md)** (covers *what*, *why*, *how*, verification, and rollback in order).
 - **Checking your local/cloud backup?** See **[docs/backup-manifest.md](docs/backup-manifest.md)** and run `powershell -ExecutionPolicy Bypass -File .\scripts\verify-backup.ps1`.
 - **Checking a newer DumberOS GSI image before flashing?** Run `powershell -ExecutionPolicy Bypass -File .\scripts\check-gsi-compat.ps1 -ImagePath "C:\path\to\dumber_os-new.img.gz"`.
 
@@ -144,9 +151,9 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 - **Root causes:** Stock `nvdata.bin` ships with zeroed `APCFG/APRDEB/WIFI` MAC bytes (`0x04..0x09`), so `wlan_drv_gen4m` rotates `00:08:22:xx:xx:xx` on every boot and Wi-Fi toggle (`DHCPNAK: address in use` on OpenWrt), while `/vendor/overlay/WifiResOverlay/WifiResOverlay.apk` sets `config_wifi_connected_mac_randomization_supported=false` and hides the Wi-Fi Privacy selector even though `wlanSetMacAddress` works natively.
 - **Solution:** Static product RRO APK (`com.qin.wifi.macrand.overlay`, priority `200`, built by [`build-wifi-mac-rand.yml`](.github/workflows/build-wifi-mac-rand.yml)) overriding `bool/config_wifi_connected_mac_randomization_supported` to `true`.
 
-### 8. Flashing & Local Backups
-- **Guide:** [docs/04-flashing-and-backups.md](docs/04-flashing-and-backups.md)
-- Explains what belongs in `_local_cloud_backup/` (your full MTK stock dump, ROMs, personal app-data backups, signing key, old zips).
+### 8. Flashing Guide & Local Backups
+- **Part 1 — Flashing & Rooting Guide:** [flashing-guide/README.md](flashing-guide/README.md) (Windows backup, BROM preloader, `fastbootd`, DumberOS flashing, troubleshooting).
+- **Backup Manifest:** [docs/backup-manifest.md](docs/backup-manifest.md) tracks checksums for `_local_cloud_backup/` (full MTK stock dump, personal app-data backups, signing key, latest built zips).
 
 ---
 
@@ -205,6 +212,6 @@ python .\scripts\patch_audiopolicy.py stock.so patched.so
 
 ## Safety & Verification Checklist Before Editing / Pushing
 
-- Keep `_local_cloud_backup/` and `mtkclient/` **gitignored** (upload `_local_cloud_backup/` only to private cloud storage).
+- Keep `_local_cloud_backup/` (and any local `mtkclient/` clone) **gitignored** (upload `_local_cloud_backup/` only to private cloud storage).
 - Never commit phone numbers, call recordings, `dialer_msg_data_bak.tar.gz`, Wi-Fi SSIDs/router IPs, `nvram.bin`/`proinfo.bin`, or signing keystores.
 - When releasing a new module version, bump `version` & `versionCode` in `module.prop`, update `CHANGELOG.md`, commit, and push the matching tag (`gestures-v*` or `dialer-v*`).

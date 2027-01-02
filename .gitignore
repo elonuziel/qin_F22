@@ -1,8 +1,7 @@
 # Local private/large backups (upload this folder to private cloud, NEVER git)
 /_local_cloud_backup/
-/f22.zip/
 
-# Separate upstream tool clone
+# Separate upstream tool clone (if cloned locally)
 /mtkclient/
 
 # Build outputs & CI artifacts
@@ -18,6 +17,7 @@
 *.img
 *.img.gz
 *.bin
+!flashing-guide/preloader/preloader_agn_1244ro_mt6769s_mx6432.bin
 *.msi
 *.orig
 

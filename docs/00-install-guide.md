@@ -12,14 +12,14 @@ This is the end-to-end guide for setting up a **DUOQIN F22 Pro** running **Dumbe
 - **PC tools (for optional ADB steps):** `adb` with USB debugging enabled and root granted to shell (`adb shell su`)
 
 > [!IMPORTANT]
-> Make a full stock backup via `mtkclient` **before** flashing any ROM or modifying system files. Never share `nvram.bin`, `nvdata.bin`, `proinfo.bin`, `otp.bin`, or app-data backups — see [backup-manifest.md](backup-manifest.md) and [04-flashing-and-backups.md](04-flashing-and-backups.md).
+> Make a full stock backup via `mtkclient` **before** flashing any ROM or modifying system files. Never share `nvram.bin`, `nvdata.bin`, `proinfo.bin`, `otp.bin`, or app-data backups — see [backup-manifest.md](backup-manifest.md) and [../flashing-guide/README.md](../flashing-guide/README.md).
 
 ---
 
 ## Step 1 — Stock Backup & DumberOS Flashing Baseline
 
 - **Why:** Having a full partition dump lets you unbrick the phone or restore IMEI/calibration (`nvram`, `nvdata`, `proinfo`) if anything ever goes wrong.
-- **How (high level):**
+- **How (high level — full Windows guide in [../flashing-guide/README.md](../flashing-guide/README.md)):**
   1. Install [bkerler/mtkclient](https://github.com/bkerler/mtkclient) + UsbDk (`1.0.22 x64` on Windows).
   2. Dump all stock partitions (including `super.bin`, `boot_a/b`, `vendor_boot_a/b`, `md1img_a/b`, `nvram`, `nvdata`, `nvcfg`, `protect1/2`, `proinfo`, `otp`, `gpt`, `preloader_*`) into `_local_cloud_backup/mtk_backup/stock_backup/`.
   3. Decompress and flash DumberOS `dumber_os-20261215-vanilla31-signed.img.gz`, then patch/install Magisk `31.1`.
