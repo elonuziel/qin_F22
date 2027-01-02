@@ -147,7 +147,7 @@ public final class MainActivity extends Activity {
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = makeText("F22 Toolkit", 18, true);
         nameRow.addView(title);
-        TextView verBadge = makeBadge("v2.8", mT.accent, mT.accentSoft);
+        TextView verBadge = makeBadge("v2.9", mT.accent, mT.accentSoft);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vlp.setMargins(dp(6), 0, 0, 0);
