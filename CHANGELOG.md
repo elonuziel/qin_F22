@@ -4,6 +4,16 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2027-01-02 — F22 Toolkit `v2.8` (Emergency Alert TTS Health Row + Live Toggle)
+- Added **Emergency alert TTS** live health row & ON/OFF `Switch` in **System Fixes Health** (below `wifi_mac_rand`):
+  - Badges: **`Muted · persist`** (green) when both fabricated RROs (`show_alert_speech_setting=true`, `enable_alert_speech_default=false`) and `/data/adb/service.d/disable_cb_alert_speech.sh` are active, **`Muted`** if active without persistence, or **`Speaking`** (amber) if unmuted.
+  - Added `SET_ALERT_SPEECH_MUTE <0|1>` daemon command in `EdgeSwipeDaemon.java` (`ACTION_SET_ALERT_SPEECH_MUTE` in `Prefs.java` / `QinGesturesService.java`, `alertSpeechMuted` / `alertSpeechPersist` in `SystemHealthHelper.java`) to toggle the overlays + boot persistence script **live without rebooting**.
+- Bumped `AndroidManifest.xml` (`versionCode=18`, `versionName=2.8`), `MainActivity.java` header badge (`v2.7` → `v2.8`), and `magisk_modules/qin_gestures/module.prop` (`v2.8`, `versionCode=280`).
+- **Verified (CI run `53312779692` in `25 s`):**
+  - `QinGestures-v2.8.apk` (`103,144` B, SHA-256 `62955e6992c4bcea58528bf1bc96893f7ee44eac3cdd49adfa86cdb7319459b1`)
+  - `qin_f22_gestures_rotate_edgeback_v2.8.zip` (`102,258` B, SHA-256 `2d170b0ed2ee5da78a340c5f55885f4bff8abf59b9484742e5aa8b8a99d65013`) — archived to `_local_cloud_backup/releases/`.
+  - Installed live (`adb install -r`: `Success`, `versionCode=18`, `versionName=2.8`; persisted APK & `module.prop` to `/data/adb/modules/qin_gestures/` and respawned `qin_edge_daemon`).
+
 ## 2027-01-02 — Disable Emergency Alert Speech (TTS) + Boot Persistence
 - **Full write-up:** [docs/09-disable-emergency-alert-speech.md](docs/09-disable-emergency-alert-speech.md)
 - **Root cause:** On DumberOS 21 / `CellBroadcastApp@AP2A.240905.003` (SIM `42502` IL), `bool/show_alert_speech_setting` is `false` and `bool/enable_alert_speech_default` is `true`, so `CellBroadcastAlertService.openEmergencyAlertNotification()` skips reading `SharedPreferences("enable_alert_speech")` and always passes `ALERT_AUDIO_MESSAGE_BODY` to `CellBroadcastAlertAudio` for `com.google.android.tts` playback.
