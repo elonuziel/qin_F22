@@ -48,14 +48,14 @@ BASELINE_FILES = [
         "sha256": "908e5a3d6056908da53a2ff012b2df74131bc412db497d361f6e86a696d1b95b",
         "module": "los_dialer_messaging",
         "critical": False,
-        "note": "Stock Dialer changed; verify .replace marker still hides stale oat/ files.",
+        "note": "Safe to leave on before updating. Stock Dialer changed (your module replaces it); verify Dialer opens normally afterward.",
     },
     {
         "path": "system/product/app/messaging/messaging.apk",
         "sha256": "e7edb3190e6d849b9451ad4493582934fb6fff3276402ed45118ee7ab95cfd37",
         "module": "los_dialer_messaging",
         "critical": False,
-        "note": "Stock Messaging changed; verify .replace marker still hides stale oat/ files.",
+        "note": "Safe to leave on before updating. Stock Messaging changed (your module replaces it); verify Messaging opens normally afterward.",
     },
     {
         "path": "system/product/overlay/TrebleDisableAutoPowerModes.apk",
@@ -77,7 +77,7 @@ BASELINE_FILES = [
         "sha256": "c01848b5af603a7ff5f54c31266386ed2fba480373aa2001bd686befda911e0c",
         "module": "qin_gestures",
         "critical": False,
-        "note": "SystemUI changed; check rotate button / edge-back behavior after update.",
+        "note": "Safe to leave on before updating. Re-check rotate button, edge-back, and lockscreen afterward.",
     },
 ]
 
@@ -98,8 +98,7 @@ APEX_INNER_BASELINE = [
 
 INFO_PATHS = [
     ("system/priv-app/DumbdroidUpdater/DumbdroidUpdater.apk", "OTA updater APK"),
-    ("system/priv-app/CellBroadcastApp/CellBroadcastApp.apk", "Emergency alert TTS target (docs/09)"),
-    ("system/priv-app/GoogleExtServices/GoogleExtServices.apk", "Optional GMS ext check"),
+    ("system/apex/com.android.cellbroadcast.capex", "Emergency alert TTS APEX (docs/09)"),
 ]
 
 
@@ -258,6 +257,24 @@ def render_markdown(tag: str, props: dict[str, str], results: list[dict], info: 
         lines.append(
             f"| {st} | `{r['module']}` | `{r['path']}` | `{r['expected']}` | `{r['actual']}` | {r['note']} |"
         )
+
+    critical_mods = sorted({r["module"] for r in results if r["status"] == "CRITICAL"})
+    changed_rows = [r for r in results if r["status"] in ("CHANGED", "REMOVED")]
+
+    lines.extend(
+        [
+            "",
+            "### What To Do",
+        ]
+    )
+    if critical_mods:
+        mods_str = ", ".join(f"`{m}`" for m in critical_mods)
+        lines.append(f"- **Before updating:** turn **OFF** {mods_str} in **F22 Toolkit → System** (or Magisk) so the update can't bootloop or crash system services.")
+    else:
+        lines.append("- **Before updating:** no critical mismatches found — safe to keep all modules enabled.")
+    if changed_rows:
+        lines.append("- **Yellow alerts (`CHANGED` / `REMOVED`):** no need to turn anything off before updating. Read the row's **Notes** column and smoke-test that feature after rebooting (if `REMOVED`, DumberOS may have fixed it upstream).")
+    lines.append("- **Green (`OK`):** exact match with the `20261215` baseline — no action needed.")
 
     lines.extend(
         [
