@@ -24,7 +24,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 │   └── wifi_mac_rand_overlay/         # Pure XML static RRO APK enabling connected Wi-Fi MAC randomization
 ├── magisk_modules/
 │   ├── bpf_netmaps_fix/               # Magisk in-place APEX patcher for BpfNetMaps + NetworkStats (v2.0)
-│   ├── qin_gestures/                  # Magisk wrapper for F22 Toolkit (v2.8)
+│   ├── qin_gestures/                  # Magisk wrapper for F22 Toolkit (v2.9)
 │   ├── enable_doze/                   # Magisk whiteout + mobile_data_always_on=0 + BPF Doze/Data Saver allowlist (v1.3)
 │   ├── hide_broken_sensors/           # Magisk in-place patcher hiding broken ApFusion sensors (v1.0)
 │   ├── power_lock_in_call/            # Magisk in-place services.jar patcher: in-call Power lock + sw481dp zoom-out (v2.0)
@@ -100,7 +100,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
   - Removed DumberOS's `-18 dB` software attenuation (`/metadata/phh/disable_tel_earpiece`) and raised `SpeechVol_AudioParam.xml` speaker top step from `-4 dB` to `0 dB` (`+22 dB` total vs stock DumberOS!).
 - **Gotcha:** Unlock user 0 once after reboot before tapping **Record** (Android CE storage requirement).
 
-### 2. F22 Toolkit — Gestures, App Lock, Auto Zoom-Out, Quota Sync & System Health (`v2.8`)
+### 2. F22 Toolkit — Gestures, App Lock, Auto Zoom-Out, Quota Sync & System Health (`v2.9`)
 - **Full write-up:** [docs/02-rotation-and-edge-back.md](docs/02-rotation-and-edge-back.md)
 - **Source & Module:** `apps/qin_gestures/` + `magisk_modules/qin_gestures/`
 - **Root cause:** DumberOS's `SystemUI.apk` compiles `NavigationBarControllerImpl.createNavigationBar(...)` to a no-op stub, which kills **both** the floating rotate button **and** SystemUI's `EdgeBackGestureHandler` (and prevents Launcher3 corner-assistant gestures). Additionally, Launcher3's **Hidden & protected apps** lock only runs inside Launcher3's UI, so notifications, deep links, share intents, Recents, and direct unlocks bypass it.
@@ -162,7 +162,7 @@ Built so anyone — or future-me — can understand **what broke**, **why it bro
 
 ### `qin_gestures` (100% from source — zero secrets needed)
 - Every push to `main` touching app or module sources builds the app and module bundle via [`.github/workflows/build-qin-gestures.yml`](.github/workflows/build-qin-gestures.yml).
-- Pushing a tag like `gestures-v2.8` publishes one **GitHub Release** containing the app APK, its Magisk zip, and zips for every tracked module: `bpf_netmaps_fix`, `enable_doze`, `hide_broken_sensors`, `los_dialer_messaging`, `power_lock_in_call`, and `wifi_mac_rand`, plus `SHA256SUMS.txt`. The Wi-Fi overlay APK is included as well.
+- Pushing a tag like `gestures-v2.9` publishes one **GitHub Release** containing the app APK, its Magisk zip, and zips for every tracked module: `bpf_netmaps_fix`, `enable_doze`, `hide_broken_sensors`, `los_dialer_messaging`, `power_lock_in_call`, and `wifi_mac_rand`, plus `SHA256SUMS.txt`. The Wi-Fi overlay APK is included as well.
 - The Dialer/Messaging zip is copied from the existing checksum-verified `dialer-v1.1` release because its upstream APKs and stock library are intentionally not stored in the repository.
 - The module bundle is attached only to app releases (`gestures-v*`); the individual module workflows remain available for their own module tags. Tagging/publishing is still an explicit release action.
 - To add the modules to an existing app release, manually run **Build Qin Gestures + All Magisk Modules** on `main` and enter that release's tag (for example `gestures-v2.5`) as `release_tag`. This adds module assets without replacing the existing app assets.

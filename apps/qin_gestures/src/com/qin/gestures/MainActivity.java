@@ -579,6 +579,10 @@ public final class MainActivity extends Activity {
         LinearLayout healthCard = makeCard();
         mCardHealth = healthCard;
         healthCard.addView(makeSectionTitle("System Fixes Health"));
+        TextView healthSub = makeMuted(
+                "Green = working. Module switches need a reboot; emergency alert voice applies right away.", 9.5f);
+        healthSub.setPadding(0, 0, 0, dp(4));
+        healthCard.addView(healthSub);
         mHealthRows = new LinearLayout(this);
         mHealthRows.setOrientation(LinearLayout.VERTICAL);
         healthCard.addView(mHealthRows);
@@ -1273,31 +1277,45 @@ public final class MainActivity extends Activity {
         if (mHealthMobSwitch != null) mHealthMobSwitch.setChecked(s.mobileDataAlwaysOn == 1);
         mSuppressToggleCb = false;
 
-        addHealthToggleRow(SystemHealthHelper.MOD_BPF, "bpf_netmaps_fix",
-                s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V2) ? "v2.0 OK"
-                        : (s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V1) ? "v1.0" : "Check"),
+        addHealthToggleRow(SystemHealthHelper.MOD_BPF,
+                "Data usage & stats fix",
+                "Fixes 0 MB mobile data usage & kernel log errors",
+                s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V2) ? "Active (v2.0)"
+                        : (s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V1) ? "Outdated (v1.0)" : "Not active"),
                 s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V2) ? 0
                         : (s.connectivitySha.startsWith(SystemHealthHelper.SHA_CONNECTIVITY_V1) ? 1 : 2), s);
-        addHealthToggleRow(SystemHealthHelper.MOD_SERVICES, "services.jar",
-                s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V2) ? "v2.0 OK"
-                        : (s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V1) ? "v1.0" : "Check"),
+        addHealthToggleRow(SystemHealthHelper.MOD_SERVICES,
+                "In-call Power lock & zoom",
+                "Red Power key locks during calls instead of hanging up",
+                s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V2) ? "Active (v2.0)"
+                        : (s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V1) ? "Outdated (v1.0)" : "Not active"),
                 s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V2) ? 0
                         : (s.servicesSha.startsWith(SystemHealthHelper.SHA_SERVICES_V1) ? 1 : 2), s);
-        addHealthToggleRow(SystemHealthHelper.MOD_DOZE, "enable_doze",
-                s.dozeOverlayHidden ? (s.dozeDeepEnabled ? "OK · Deep" : "Hidden") : "Missing",
+        addHealthToggleRow(SystemHealthHelper.MOD_DOZE,
+                "Standby battery saver (Doze)",
+                "Re-enables deep sleep to reduce screen-off drain",
+                s.dozeOverlayHidden ? (s.dozeDeepEnabled ? "Active · Deep sleep" : "Active") : "Not active",
                 s.dozeOverlayHidden ? 0 : 2, s);
-        addHealthToggleRow(SystemHealthHelper.MOD_SENSORS, "hide_broken_sensors",
-                s.sensorsSha.startsWith(SystemHealthHelper.SHA_SENSORS_V1) ? "v1.0 OK" : "Check",
+        addHealthToggleRow(SystemHealthHelper.MOD_SENSORS,
+                "Hide broken sensors",
+                "Hides missing gyro/compass sensors that read zero",
+                s.sensorsSha.startsWith(SystemHealthHelper.SHA_SENSORS_V1) ? "Active (v1.0)" : "Not active",
                 s.sensorsSha.startsWith(SystemHealthHelper.SHA_SENSORS_V1) ? 0 : 1, s);
-        addHealthToggleRow(SystemHealthHelper.MOD_DIALER, "los_dialer_messaging",
+        addHealthToggleRow(SystemHealthHelper.MOD_DIALER,
+                "Dialer, SMS & call recording",
+                "Adds Record button, louder speaker & LineageOS apps",
                 s.audioPolicySha.startsWith(SystemHealthHelper.SHA_AUDIOPOLICY_V11)
-                        ? (s.incall2Rows ? "v1.1 · 2-row" : "v1.1") : "Check",
+                        ? (s.incall2Rows ? "Active (v1.1 · 2-row)" : "Active (v1.1)") : "Not active",
                 s.audioPolicySha.startsWith(SystemHealthHelper.SHA_AUDIOPOLICY_V11) ? 0 : 1, s);
-        addHealthToggleRow(SystemHealthHelper.MOD_WIFI_MAC_RAND, "wifi_mac_rand",
-                s.wifiMacRand ? "v1.0 OK" : "Off",
+        addHealthToggleRow(SystemHealthHelper.MOD_WIFI_MAC_RAND,
+                "Wi-Fi MAC randomization",
+                "Stops random Wi-Fi disconnects & enables Privacy picker",
+                s.wifiMacRand ? "Active (v1.0)" : "Off",
                 s.wifiMacRand ? 0 : 1, s);
-        addHealthActionSwitchRow("Emergency alert TTS",
-                s.alertSpeechMuted ? (s.alertSpeechPersist ? "Muted · persist" : "Muted") : "Speaking",
+        addHealthActionSwitchRow(
+                "Mute emergency alert voice",
+                "Silences spoken TTS on alert popups (live toggle)",
+                s.alertSpeechMuted ? (s.alertSpeechPersist ? "Muted · persists" : "Muted") : "Speaking",
                 s.alertSpeechMuted ? 0 : 1,
                 s.alertSpeechMuted,
                 (btn, checked) -> {
@@ -1315,7 +1333,8 @@ public final class MainActivity extends Activity {
         mHealthMeta.setText(meta);
     }
 
-    private void addHealthToggleRow(String moduleId, String name, String liveBadgeText, int liveLevel,
+    private void addHealthToggleRow(String moduleId, String name, String summary,
+                                    String liveBadgeText, int liveLevel,
                                     SystemHealthHelper.Snapshot s) {
         if (mHealthRows.getChildCount() > 0) {
             mHealthRows.addView(makeDivider());
@@ -1326,8 +1345,15 @@ public final class MainActivity extends Activity {
 
         String badgeText = liveBadgeText;
         int level = liveLevel;
-        if (installed && !enabled) {
-            badgeText = liveLevel == 0 ? "Off · reboot" : "Disabled";
+        String desc = summary;
+        if (!installed) {
+            if (liveLevel != 0) {
+                badgeText = "Not installed";
+                level = 1;
+            }
+            desc = summary + " (flash Magisk module to toggle)";
+        } else if (!enabled) {
+            badgeText = liveLevel == 0 ? "Turned off · reboot" : "Turned off";
             level = 1;
         }
         int fg = level == 0 ? mT.ok : (level == 1 ? mT.warn : mT.bad);
@@ -1350,10 +1376,14 @@ public final class MainActivity extends Activity {
         tv.setTextColor(mT.textPrimary);
         left.addView(tv);
 
+        TextView sub = makeMuted(desc, 9.0f);
+        sub.setPadding(0, dp(1), dp(6), 0);
+        left.addView(sub);
+
         TextView badge = makeBadge(badgeText, fg, bg);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = dp(2);
+        blp.topMargin = dp(3);
         badge.setLayoutParams(blp);
         left.addView(badge);
 
@@ -1378,7 +1408,7 @@ public final class MainActivity extends Activity {
         mHealthRows.addView(row);
     }
 
-    private void addHealthActionSwitchRow(String name, String badgeText, int level,
+    private void addHealthActionSwitchRow(String name, String summary, String badgeText, int level,
                                           boolean checked, android.widget.CompoundButton.OnCheckedChangeListener listener) {
         if (mHealthRows.getChildCount() > 0) {
             mHealthRows.addView(makeDivider());
@@ -1403,10 +1433,14 @@ public final class MainActivity extends Activity {
         tv.setTextColor(mT.textPrimary);
         left.addView(tv);
 
+        TextView sub = makeMuted(summary, 9.0f);
+        sub.setPadding(0, dp(1), dp(6), 0);
+        left.addView(sub);
+
         TextView badge = makeBadge(badgeText, fg, bg);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = dp(2);
+        blp.topMargin = dp(3);
         badge.setLayoutParams(blp);
         left.addView(badge);
 
