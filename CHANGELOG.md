@@ -4,6 +4,12 @@ Chronological log of investigations, fixes, bugs caught, and module releases for
 
 ---
 
+## 2027-01-02 — Disable Emergency Alert Speech (TTS) + Boot Persistence
+- **Full write-up:** [docs/09-disable-emergency-alert-speech.md](docs/09-disable-emergency-alert-speech.md)
+- **Root cause:** On DumberOS 21 / `CellBroadcastApp@AP2A.240905.003` (SIM `42502` IL), `bool/show_alert_speech_setting` is `false` and `bool/enable_alert_speech_default` is `true`, so `CellBroadcastAlertService.openEmergencyAlertNotification()` skips reading `SharedPreferences("enable_alert_speech")` and always passes `ALERT_AUDIO_MESSAGE_BODY` to `CellBroadcastAlertAudio` for `com.google.android.tts` playback.
+- **Reboot catch:** After a reboot (`up 1:00`), `OverlayManagerService` purged the fabricated `com.android.shell:cb_*` overlays from `/data/resource-cache/`, causing the 16:34 channel `4370` alert to speak again even though `enable_alert_speech="false"` remained intact.
+- **Fix:** Re-applied both fabricated RROs (`cb_show_alert_speech_setting=true`, `cb_enable_alert_speech_default=false`) targeting `CellBroadcastCustomization`, force-stopped `com.android.cellbroadcastreceiver.module`, and installed `/data/adb/service.d/disable_cb_alert_speech.sh` (`755`, matching `/data/adb/modules/los_dialer_messaging/service.sh`) to re-create and enable them on every boot.
+
 ## 2026-12-31 — F22 Toolkit `v2.7` (`wifi_mac_rand` Health Row + Magisk Module ON/OFF Toggles)
 - Added **`wifi_mac_rand`** (`com.qin.wifi.macrand.overlay` + `config_wifi_connected_mac_randomization_supported=true`) to **System Fixes Health**.
 - Added compact per-module **ON/OFF `Switch` toggles** in **System Fixes Health** for all 6 managed Magisk modules (`bpf_netmaps_fix`, `power_lock_in_call`, `enable_doze`, `hide_broken_sensors`, `los_dialer_messaging`, `wifi_mac_rand`) via new allowlisted `SET_MAGISK_MODULE <id> <0|1>` daemon command (creates/removes `/data/adb/modules/<id>/disable` and shows a *"Reboot to apply module changes"* notice).

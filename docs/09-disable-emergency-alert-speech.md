@@ -32,13 +32,15 @@ Because `show_alert_speech_setting` is `false`, `openEmergencyAlertNotification(
 
 This is **upstream AOSP `CellBroadcastApp` behavior**, not a Qin F22 or LineageOS/DumberOS bug.
 
-## Fix (Persistent, No APK Patching)
+## Fix (No APK Patching)
 
 Use two fabricated Runtime Resource Overlays (RROs) targeting `CellBroadcastCustomization`:
 
 1. Set `bool/show_alert_speech_setting` = `true` (so the app respects `enable_alert_speech` and exposes the toggle in Settings).
 2. Set `bool/enable_alert_speech_default` = `false` (so speech defaults to off even if preferences reset).
 3. Ensure `enable_alert_speech` is `false` in `com.android.cellbroadcastreceiver.module_preferences.xml`, then force-stop the package.
+
+> **Important (reboot persistence):** Android's `OverlayManagerService` **drops fabricated overlays from `/data/resource-cache/` on reboot** on this build (observed after a reboot at ~15:38 on 2027-01-02, causing the 16:34 channel `4370` alert to speak again even though `enable_alert_speech` remained `false`). To survive reboots, install the `/data/adb/service.d/` script below (matching the existing `/data/adb/modules/los_dialer_messaging/service.sh` convention for `incall_2rows`).
 
 Run as root (`su`):
 
@@ -57,6 +59,34 @@ sed -i 's|<boolean name="enable_alert_speech" value="true" />|<boolean name="ena
 
 # 4. Reload package
 am force-stop com.android.cellbroadcastreceiver.module
+```
+
+### Boot Persistence Script (`/data/adb/service.d/disable_cb_alert_speech.sh`)
+
+```sh
+cat << "EOF" > /data/adb/service.d/disable_cb_alert_speech.sh
+#!/system/bin/sh
+# Wait until boot finishes and OverlayManagerService is ready
+while [ "$(getprop sys.boot_completed)" != "1" ]; do
+    sleep 2
+done
+sleep 5
+
+PKG="com.android.cellbroadcastreceiver.module"
+TARGET="CellBroadcastCustomization"
+
+if ! cmd overlay list "$PKG" 2>/dev/null | grep -q "cb_show_alert_speech_setting"; then
+    cmd overlay fabricate --target "$PKG" --target-name "$TARGET" --name cb_show_alert_speech_setting "$PKG:bool/show_alert_speech_setting" 0x12 1
+fi
+if ! cmd overlay list "$PKG" 2>/dev/null | grep -q "cb_enable_alert_speech_default"; then
+    cmd overlay fabricate --target "$PKG" --target-name "$TARGET" --name cb_enable_alert_speech_default "$PKG:bool/enable_alert_speech_default" 0x12 0
+fi
+
+cmd overlay enable --user 0 com.android.shell:cb_show_alert_speech_setting
+cmd overlay enable --user 0 com.android.shell:cb_enable_alert_speech_default
+am force-stop "$PKG" 2>/dev/null || true
+EOF
+chmod 755 /data/adb/service.d/disable_cb_alert_speech.sh
 ```
 
 Alerts, tones, vibration, and full-screen dialogs are completely unaffected — only TTS playback is disabled.
@@ -81,6 +111,7 @@ grep "enable_alert_speech" /data/user_de/0/com.android.cellbroadcastreceiver.mod
 ## Undo
 
 ```sh
+rm -f /data/adb/service.d/disable_cb_alert_speech.sh
 cmd overlay disable --user 0 com.android.shell:cb_show_alert_speech_setting
 cmd overlay disable --user 0 com.android.shell:cb_enable_alert_speech_default
 am force-stop com.android.cellbroadcastreceiver.module
